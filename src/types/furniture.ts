@@ -5,7 +5,27 @@ export type ProjectCategory =
   | 'tv_unitesi'
   | 'gardirop';
 
+export type RoomShape = 'I' | 'L' | 'O';
+export type PerimeterWallId = 'A' | 'B' | 'C' | 'D';
+export type WallId = PerimeterWallId | 'island';
+export type FloorStyle = 'dark_tile' | 'oak_parquet' | 'light_marble' | 'concrete';
+export type DoorSwing = 'in_left' | 'in_right' | 'out_left' | 'out_right';
+export type RoomDoorColor = 'oak' | 'walnut' | 'white' | 'anthracite';
+export type CountertopColor = 'anthracite' | 'marble' | 'oak' | 'concrete';
 export type CabinetZone = 'floor' | 'wall' | 'tall';
+export type DoorStyle = 'standard' | 'left' | 'right' | 'lift_up' | 'open';
+export type StandaloneApplianceType = 'hood' | 'fridge' | 'dishwasher';
+
+export interface RoomDoor {
+  id: string;
+  label: string;
+  wall: PerimeterWallId;
+  xCm: number;
+  widthCm: number;
+  heightCm: number;
+  swing: DoorSwing;
+  color: RoomDoorColor;
+}
 
 export type CabinetColor =
   | 'oak'
@@ -22,17 +42,26 @@ export interface CabinetModule {
   templateId: string;
   label: string;
   zone: CabinetZone;
+  wall?: WallId;
   widthCm: number;
   heightCm: number;
   depthCm: number;
   xCm: number;
+  zCm?: number;
+  islandRotationDeg?: 0 | 90 | 180 | 270;
   elevationCm: number;
   shelfCount: number;
   drawerCount: number;
   doorCount: number;
+  doorStyle?: DoorStyle;
+  verticalDividers?: number;
   color: CabinetColor;
   isSink?: boolean;
   isAppliance?: boolean;
+  isCurvedEnd?: boolean;
+  isCorner?: boolean;
+  hasCooktop?: boolean;
+  standaloneAppliance?: StandaloneApplianceType;
 }
 
 export interface ProjectSettings {
@@ -46,6 +75,13 @@ export interface ProjectSettings {
   kerfMm: number;
   trimMm: number;
   grainLock: boolean;
+  wallColor: string;
+  floorStyle: FloorStyle;
+  showWallGrid: boolean;
+  showCrownMolding: boolean;
+  showDoorSwingArc: boolean;
+  showCountertopBacksplash: boolean;
+  countertopColor: CountertopColor;
 }
 
 export interface PricingConfig {
@@ -56,10 +92,13 @@ export interface PricingConfig {
   hingePrice: number;
   drawerSlidePrice: number;
   handlePrice: number;
+  pistonPrice: number;
   legPrice: number;
   countertopPricePerMeter: number;
-  laborPercent: number;
-  overheadPercent: number;
+  cuttingFeePerSheet: number;
+  edgeBandingFeePerMeter: number;
+  assemblyTransportFlat: number;
+  profitMarginPercent: number;
 }
 
 export interface Project {
@@ -67,9 +106,12 @@ export interface Project {
   name: string;
   customerName: string;
   category: ProjectCategory;
+  roomShape?: RoomShape;
   wallWidthCm: number;
+  sideWallWidthCm?: number;
   wallHeightCm: number;
   modules: CabinetModule[];
+  doors?: RoomDoor[];
   settings: ProjectSettings;
   pricing: PricingConfig;
   updatedAt: string;
@@ -101,8 +143,10 @@ export interface HardwareSummary {
   hinges: number;
   drawerSlides: number;
   handles: number;
+  pistons: number;
   legs: number;
   shelfPins: number;
+  minifixSets: number;
   countertopMeters: number;
 }
 
@@ -179,6 +223,8 @@ export interface CostCategoryItem {
 export interface CostAnalysis {
   categories: CostCategoryItem[];
   materialSubtotal: number;
+  fasonSubtotal: number;
+  profitAmount: number;
   grandTotal: number;
   linearMeters: number;
   pricePerLinearMeter: number;
@@ -197,9 +243,15 @@ export interface ModuleTemplate {
   shelfCount: number;
   drawerCount: number;
   doorCount: number;
+  doorStyle?: DoorStyle;
+  verticalDividers?: number;
   defaultColor: CabinetColor;
   isSink?: boolean;
   isAppliance?: boolean;
+  isCurvedEnd?: boolean;
+  isCorner?: boolean;
+  hasCooktop?: boolean;
+  standaloneAppliance?: StandaloneApplianceType;
 }
 
 export interface CategoryMeta {
@@ -207,6 +259,7 @@ export interface CategoryMeta {
   label: string;
   subtitle: string;
   defaultWallWidthCm: number;
+  defaultSideWallWidthCm: number;
   defaultWallHeightCm: number;
   hasCountertop: boolean;
   accentHex: string;

@@ -32,8 +32,10 @@ export function generateCutlist(project: Project): CutlistResult {
     hinges: 0,
     drawerSlides: 0,
     handles: 0,
+    pistons: 0,
     legs: 0,
     shelfPins: 0,
+    minifixSets: 0,
     countertopMeters: 0,
   };
 
@@ -41,10 +43,105 @@ export function generateCutlist(project: Project): CutlistResult {
   const nextCode = (prefix: string) => `${prefix}${codeSeq++}`;
 
   for (const mod of modules) {
+    // Non-cutlist standalone 3D appliances (hood, fridge, dishwasher)
+    if (mod.standaloneAppliance) {
+      if (
+        mod.standaloneAppliance === 'dishwasher' &&
+        CATEGORY_MAP[category].hasCountertop
+      ) {
+        hardware.countertopMeters += mod.widthCm / 100;
+      }
+      continue;
+    }
+
     const W = Math.max(150, Math.round(mod.widthCm * 10));
     const H = Math.max(200, Math.round(mod.heightCm * 10));
     const D = Math.max(150, Math.round(mod.depthCm * 10));
     const innerW = Math.max(80, W - 2 * T);
+    const divCount = Math.max(0, Math.min(2, mod.verticalDividers ?? 0));
+    const doorStyle = mod.doorStyle ?? 'standard';
+    const effectiveDoorCount = doorStyle === 'open' ? 0 : mod.doorCount;
+
+    // Special CNC quarter-circle curved end module
+    if (mod.isCurvedEnd) {
+      parts.push({
+        id: `${mod.id}_yan_arka`,
+        code: nextCode('G'),
+        moduleId: mod.id,
+        moduleLabel: mod.label,
+        partName: 'Yan Dikme (Kavisli Arka)',
+        materialGroup: 'govde',
+        thicknessMm: T,
+        widthMm: D,
+        heightMm: H,
+        qty: 1,
+        edgeBand: { top: true, bottom: true, left: true, right: false },
+        canRotate: true,
+      });
+
+      parts.push({
+        id: `${mod.id}_kavis_tabla`,
+        code: nextCode('G'),
+        moduleId: mod.id,
+        moduleLabel: mod.label,
+        partName: 'Kavisli Alt/Üst Tabla (CNC)',
+        materialGroup: 'govde',
+        thicknessMm: T,
+        widthMm: W,
+        heightMm: D,
+        qty: 2,
+        edgeBand: { top: true, bottom: false, left: false, right: true },
+        canRotate: true,
+      });
+
+      if (mod.shelfCount > 0) {
+        parts.push({
+          id: `${mod.id}_kavis_raf`,
+          code: nextCode('G'),
+          moduleId: mod.id,
+          moduleLabel: mod.label,
+          partName: 'Kavisli İç Raf (CNC)',
+          materialGroup: 'govde',
+          thicknessMm: T,
+          widthMm: Math.max(80, W - T),
+          heightMm: Math.max(80, D - 20),
+          qty: mod.shelfCount,
+          edgeBand: { top: true, bottom: false, left: false, right: true },
+          canRotate: true,
+        });
+        hardware.shelfPins += mod.shelfCount * 4;
+      }
+
+      if (effectiveDoorCount > 0) {
+        const arcLen = Math.round(Math.PI * 0.5 * W);
+        parts.push({
+          id: `${mod.id}_kavis_kapak`,
+          code: nextCode('K'),
+          moduleId: mod.id,
+          moduleLabel: mod.label,
+          partName: 'Kavisli Oval Kapak',
+          materialGroup: 'kapak',
+          thicknessMm: T,
+          widthMm: Math.max(150, arcLen),
+          heightMm: Math.max(140, H - gap),
+          qty: 1,
+          edgeBand: { top: true, bottom: true, left: true, right: true },
+          canRotate: false,
+        });
+        const hingesPerDoor = H >= 1400 ? 4 : H >= 900 ? 3 : 2;
+        hardware.hinges += hingesPerDoor;
+        hardware.handles += 1;
+      }
+
+      if (mod.zone === 'floor' || mod.zone === 'tall') {
+        hardware.legs += 3;
+      }
+      hardware.minifixSets += 6;
+      if (CATEGORY_MAP[category].hasCountertop && mod.zone === 'floor') {
+        hardware.countertopMeters += mod.widthCm / 100;
+      }
+      continue;
+    }
 
     // 1. Yan dikmeler (2 adet)
     parts.push({
@@ -63,6 +160,13 @@ export function generateCutlist(project: Project): CutlistResult {
     });
 
     // 2. Alt & Üst tabla
+    const isTallOvenNiche =
+      Boolean(mod.isAppliance) &&
+      H >= 1200 &&
+      (mod.drawerCount > 0 ||
+        mod.templateId.includes('ankastre') ||
+        mod.label.toLowerCase().includes('fırın'));
+
     if (mod.isSink) {
       parts.push({
         id: `${mod.id}_alt`,
@@ -109,23 +213,64 @@ export function generateCutlist(project: Project): CutlistResult {
       });
     }
 
-    // 3. Raflar
+    // 2b. İç Dikey Bölmeler (Özel Modül)
+    if (divCount > 0) {
+      parts.push({
+        id: `${mod.id}_dikme`,
+        code: nextCode('G'),
+        moduleId: mod.id,
+        moduleLabel: mod.label,
+        partName: 'İç Dikey Bölme',
+        materialGroup: 'govde',
+        thicknessMm: T,
+        widthMm: Math.max(80, D - 20),
+        heightMm: Math.max(100, H - 2 * T),
+        qty: divCount,
+        edgeBand: { top: true, bottom: false, left: false, right: false },
+        canRotate: true,
+      });
+    }
+
+    // 2c. Ankastre Fırın Boy Nişi Sabit Ara Tablaları (720mm ve 1320mm hizası)
+    if (isTallOvenNiche) {
+      parts.push({
+        id: `${mod.id}_firin_tabla`,
+        code: nextCode('G'),
+        moduleId: mod.id,
+        moduleLabel: mod.label,
+        partName: 'Fırın Ara Tabla (Sabit)',
+        materialGroup: 'govde',
+        thicknessMm: T,
+        widthMm: innerW,
+        heightMm: D,
+        qty: 2,
+        edgeBand: { top: true, bottom: false, left: false, right: false },
+        canRotate: true,
+      });
+    }
+
+    // 3. Raflar (dikey bölme varsa bölme gözlerine göre ayrılır)
     if (mod.shelfCount > 0) {
+      const compartments = divCount + 1;
+      const shelfW = Math.max(
+        60,
+        Math.round((innerW - divCount * T) / compartments) - 2
+      );
       parts.push({
         id: `${mod.id}_raf`,
         code: nextCode('G'),
         moduleId: mod.id,
         moduleLabel: mod.label,
-        partName: 'İç Raf',
+        partName: divCount > 0 ? 'Bölme İçi Raf' : 'İç Raf',
         materialGroup: 'govde',
         thicknessMm: T,
-        widthMm: Math.max(60, innerW - 2),
+        widthMm: shelfW,
         heightMm: Math.max(80, D - 25),
-        qty: mod.shelfCount,
+        qty: mod.shelfCount * compartments,
         edgeBand: { top: true, bottom: false, left: false, right: false },
         canRotate: true,
       });
-      hardware.shelfPins += mod.shelfCount * 4;
+      hardware.shelfPins += mod.shelfCount * compartments * 4;
     }
 
     // 4. Arkalık (8mm MDF-Lam)
@@ -145,9 +290,16 @@ export function generateCutlist(project: Project): CutlistResult {
     });
 
     // 5. Çekmeceler
+    const bottomZoneMm = isTallOvenNiche ? Math.min(720, Math.round(H * 0.36)) : 0;
+    const nicheHeightMm = isTallOvenNiche
+      ? Math.min(600, Math.max(420, H - bottomZoneMm - 300))
+      : 0;
+    const upperDoorStartMm = bottomZoneMm + nicheHeightMm;
+
     if (mod.drawerCount > 0) {
-      const drawerAreaH =
-        mod.doorCount > 0
+      const drawerAreaH = isTallOvenNiche
+        ? bottomZoneMm
+        : effectiveDoorCount > 0
           ? Math.round(H * Math.min(0.45, mod.drawerCount * 0.14))
           : H;
       const klapaH = Math.max(
@@ -225,35 +377,62 @@ export function generateCutlist(project: Project): CutlistResult {
     }
 
     // 6. Kapaklar
-    if (mod.doorCount > 0) {
-      const doorAreaH =
-        mod.drawerCount > 0
+    if (effectiveDoorCount > 0) {
+      const doorAreaH = isTallOvenNiche
+        ? Math.max(200, H - upperDoorStartMm)
+        : mod.drawerCount > 0
           ? H - Math.round(H * Math.min(0.45, mod.drawerCount * 0.14))
           : H;
-      const doorW = Math.max(
-        100,
-        Math.round((W - mod.doorCount * gap) / mod.doorCount)
-      );
-      const doorH = Math.max(140, doorAreaH - gap);
 
-      parts.push({
-        id: `${mod.id}_kapak`,
-        code: nextCode('K'),
-        moduleId: mod.id,
-        moduleLabel: mod.label,
-        partName: mod.doorCount > 1 ? 'Kapak (Çift)' : 'Kapak (Tek)',
-        materialGroup: 'kapak',
-        thicknessMm: T,
-        widthMm: doorW,
-        heightMm: doorH,
-        qty: mod.doorCount,
-        edgeBand: { top: true, bottom: true, left: true, right: true },
-        canRotate: false,
-      });
+      if (doorStyle === 'lift_up') {
+        const flapW = Math.max(120, W - gap);
+        const flapH = Math.max(
+          120,
+          Math.round((doorAreaH - effectiveDoorCount * gap) / effectiveDoorCount)
+        );
+        parts.push({
+          id: `${mod.id}_kapak`,
+          code: nextCode('K'),
+          moduleId: mod.id,
+          moduleLabel: mod.label,
+          partName: 'Kalkar Kapak (Pistonlu)',
+          materialGroup: 'kapak',
+          thicknessMm: T,
+          widthMm: flapW,
+          heightMm: flapH,
+          qty: effectiveDoorCount,
+          edgeBand: { top: true, bottom: true, left: true, right: true },
+          canRotate: false,
+        });
+        hardware.hinges += effectiveDoorCount * 2;
+        hardware.pistons += effectiveDoorCount * 2;
+        hardware.handles += effectiveDoorCount;
+      } else {
+        const doorW = Math.max(
+          100,
+          Math.round((W - effectiveDoorCount * gap) / effectiveDoorCount)
+        );
+        const doorH = Math.max(140, doorAreaH - gap);
 
-      const hingesPerDoor = doorH >= 1400 ? 4 : doorH >= 900 ? 3 : 2;
-      hardware.hinges += mod.doorCount * hingesPerDoor;
-      hardware.handles += mod.doorCount;
+        parts.push({
+          id: `${mod.id}_kapak`,
+          code: nextCode('K'),
+          moduleId: mod.id,
+          moduleLabel: mod.label,
+          partName: effectiveDoorCount > 1 ? 'Kapak (Çift)' : 'Kapak (Tek)',
+          materialGroup: 'kapak',
+          thicknessMm: T,
+          widthMm: doorW,
+          heightMm: doorH,
+          qty: effectiveDoorCount,
+          edgeBand: { top: true, bottom: true, left: true, right: true },
+          canRotate: false,
+        });
+
+        const hingesPerDoor = doorH >= 1400 ? 4 : doorH >= 900 ? 3 : 2;
+        hardware.hinges += effectiveDoorCount * hingesPerDoor;
+        hardware.handles += effectiveDoorCount;
+      }
     }
 
     // 7. Baza & Ayak (alt ve boy modüller)
@@ -277,7 +456,8 @@ export function generateCutlist(project: Project): CutlistResult {
       }
     }
 
-    // 8. Tezgah metresi
+    // 8. Minifiks & Tezgah metresi
+    hardware.minifixSets += 8 + divCount * 4;
     if (CATEGORY_MAP[category].hasCountertop && mod.zone === 'floor') {
       hardware.countertopMeters += mod.widthCm / 100;
     }

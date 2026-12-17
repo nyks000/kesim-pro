@@ -8,24 +8,25 @@ import {
 
 export type AppTab = 'projects' | 'design' | 'cutlist' | 'plan' | 'cost';
 
+export const APP_NAV_ITEMS: Array<{
+  id: AppTab;
+  label: string;
+  shortCad: string;
+  Icon: typeof FolderKanban;
+}> = [
+  { id: 'projects', label: 'Projeler', shortCad: 'PROJELER', Icon: FolderKanban },
+  { id: 'design', label: 'Tasarım', shortCad: '3D TASARIM', Icon: Ruler },
+  { id: 'cutlist', label: 'Kesim', shortCad: 'KESİM LİSTESİ', Icon: ListChecks },
+  { id: 'plan', label: 'Plan', shortCad: 'LEVHA PLANI', Icon: LayoutGrid },
+  { id: 'cost', label: 'Maliyet', shortCad: 'MALİYET', Icon: PieChart },
+];
+
 interface BottomNavProps {
   activeTab: AppTab;
   onChange: (tab: AppTab) => void;
   moduleCount: number;
   sheetCount: number;
 }
-
-const NAV_ITEMS: Array<{
-  id: AppTab;
-  label: string;
-  Icon: typeof FolderKanban;
-}> = [
-  { id: 'projects', label: 'Projeler', Icon: FolderKanban },
-  { id: 'design', label: 'Tasarım', Icon: Ruler },
-  { id: 'cutlist', label: 'Kesim', Icon: ListChecks },
-  { id: 'plan', label: 'Plan', Icon: LayoutGrid },
-  { id: 'cost', label: 'Maliyet', Icon: PieChart },
-];
 
 export function BottomNav({
   activeTab,
@@ -34,9 +35,9 @@ export function BottomNav({
   sheetCount,
 }: BottomNavProps) {
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-[#262421] bg-[#161513]/95 backdrop-blur-md pb-safe">
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#252320] bg-[#141312]/95 backdrop-blur-md pb-safe">
       <div className="mx-auto grid max-w-lg grid-cols-5">
-        {NAV_ITEMS.map(({ id, label, Icon }) => {
+        {APP_NAV_ITEMS.map(({ id, label, Icon }) => {
           const active = activeTab === id;
           const badge =
             id === 'design' && moduleCount > 0
@@ -57,12 +58,12 @@ export function BottomNav({
               }`}
             >
               {active && (
-                <span className="absolute top-0 h-0.5 w-8 rounded-full bg-[#D4A359]" />
+                <span className="absolute top-0 h-0.5 w-8 bg-[#D4A359]" />
               )}
               <div className="relative">
-                <Icon className="h-5 w-5" strokeWidth={active ? 2.2 : 1.8} />
+                <Icon className="h-4.5 w-4.5" strokeWidth={active ? 2.2 : 1.75} />
                 {badge !== null && (
-                  <span className="absolute -right-2.5 -top-1 rounded-full bg-[#262421] px-1 text-[9px] font-semibold text-[#D4A359] tabular-nums border border-[#3A3732]">
+                  <span className="absolute -right-2.5 -top-1 rounded-xs bg-[#1E1C19] px-1 text-[9px] font-mono font-semibold text-[#D4A359] tabular-nums border border-[#35322D]">
                     {badge}
                   </span>
                 )}

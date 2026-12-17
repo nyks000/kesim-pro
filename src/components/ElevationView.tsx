@@ -1,21 +1,51 @@
 import { Box, Layers } from 'lucide-react';
 import { useState } from 'react';
-import { CABINET_COLORS, CATEGORY_MAP } from '../data/presets';
-import type { CabinetModule, Project } from '../types/furniture';
+import { CABINET_COLORS, CATEGORY_MAP, ROOM_DOOR_COLORS } from '../data/presets';
+import {
+  getActiveWalls,
+  getModuleWall,
+  getWallLengthCm,
+} from '../engine/cabinet3d';
+import type {
+  CabinetModule,
+  PerimeterWallId,
+  Project,
+  RoomDoor,
+} from '../types/furniture';
 
 interface ElevationViewProps {
   project: Project;
   selectedModuleId: string | null;
   onSelectModule: (id: string) => void;
+  selectedDoorId?: string | null;
+  onSelectDoor?: (id: string) => void;
 }
 
 export function ElevationView({
   project,
   selectedModuleId,
   onSelectModule,
+  selectedDoorId,
+  onSelectDoor,
 }: ElevationViewProps) {
   const [viewMode, setViewMode] = useState<'2d' | 'iso'>('2d');
-  const { wallWidthCm, wallHeightCm, modules, category } = project;
+  const [activeWall, setActiveWall] = useState<PerimeterWallId>('A');
+  const shape = project.roomShape ?? 'I';
+  const activeWalls = getActiveWalls(shape).filter(
+    (w): w is PerimeterWallId => w !== 'island'
+  );
+  const currentWall: PerimeterWallId = activeWalls.includes(activeWall)
+    ? activeWall
+    : 'A';
+  const wallWidthCm = getWallLengthCm(
+    currentWall,
+    project.wallWidthCm,
+    project.sideWallWidthCm ?? 220
+  );
+  const { wallHeightCm, category } = project;
+  const wallColor = project.settings.wallColor || '#181715';
+  const modules = project.modules.filter((m) => getModuleWall(m) === currentWall);
+  const wallDoors = (project.doors ?? []).filter((d) => d.wall === currentWall);
   const hasCountertop = CATEGORY_MAP[category].hasCountertop;
 
   // SVG coordinate system: add margins for wall dimension labels
@@ -31,18 +61,38 @@ export function ElevationView({
   const cmToY = (elevationFromFloorCm: number, hCm: number) =>
     marginT + (vh - elevationFromFloorCm - hCm);
 
-  // Countertop runs continuously over floor modules
-  const floorModules = modules.filter((m) => m.zone === 'floor');
+  // Countertop runs continuously over floor modules (excluding standalone hood/fridge)
+  const floorModules = modules.filter(
+    (m) => m.zone === 'floor' && m.standaloneAppliance !== 'fridge'
+  );
 
   return (
-    <div className="rounded-2xl border border-[#262421] bg-[#161513] p-3">
-      <div className="mb-2 flex items-center justify-between">
+    <div className="rounded-md border border-[#252320] bg-[#141312] p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold text-[#D4A359] tabular-nums">
+          {activeWalls.length > 1 && (
+            <div className="inline-flex rounded border border-[#2A2723] bg-[#0D0D0C] p-0.5 text-[10px]">
+              {activeWalls.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setActiveWall(w)}
+                  className={`rounded-xs px-2 py-0.5 font-semibold ${
+                    currentWall === w
+                      ? 'bg-[#D4A359] text-[#111110]'
+                      : 'text-[#9C968C]'
+                  }`}
+                >
+                  Duvar {w}
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="font-mono text-[11px] font-semibold text-[#D4A359] tabular-nums">
             {wallWidthCm} × {wallHeightCm} cm
           </span>
           <span className="text-[11px] text-[#8C867C]">
-            • {modules.length} modül
+            • {modules.length} modül{wallDoors.length > 0 ? ` • ${wallDoors.length} kapı` : ''}
           </span>
         </div>
 
@@ -103,7 +153,8 @@ export function ElevationView({
               y={marginT}
               width={vw}
               height={vh}
-              fill="#181715"
+              fill={wallColor}
+              fillOpacity="0.88"
             />
             <rect
               x={marginL}
@@ -175,6 +226,19 @@ export function ElevationView({
               {wallWidthCm} cm
             </text>
 
+            {/* Architectural Room Doors */}
+            {wallDoors.map((door) => (
+              <Door2DElevation
+                key={door.id}
+                door={door}
+                x={marginL + door.xCm}
+                y={cmToY(0, door.heightCm)}
+                floorY={marginT + vh}
+                selected={door.id === selectedDoorId}
+                onSelect={() => onSelectDoor?.(door.id)}
+              />
+            ))}
+
             {/* Modules */}
             {modules.map((mod) => (
               <Module2DRect
@@ -215,6 +279,100 @@ export function ElevationView({
         )}
       </div>
     </div>
+  );
+}
+
+function Door2DElevation({
+  door,
+  x,
+  y,
+  floorY,
+  selected,
+  onSelect,
+}: {
+  door: RoomDoor;
+  x: number;
+  y: number;
+  floorY: number;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const palette = ROOM_DOOR_COLORS[door.color] ?? ROOM_DOOR_COLORS.oak;
+  const w = door.widthCm;
+  const h = Math.max(40, floorY - y);
+  const isDouble = w >= 130;
+  const isRight = door.swing.endsWith('_right');
+  const handleX = isRight ? x + 8 : x + w - 8;
+
+  return (
+    <g onClick={onSelect} className="cursor-pointer">
+      {/* Outer door casing */}
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        fill={palette.frameHex}
+        stroke={selected ? '#D4A359' : '#1E1C19'}
+        strokeWidth={selected ? 2 : 0.9}
+        rx={1}
+      />
+      {/* Leaf(s) */}
+      <rect
+        x={x + 4}
+        y={y + 4}
+        width={Math.max(12, w - 8)}
+        height={Math.max(20, h - 4)}
+        fill={palette.leafHex}
+        stroke="#2B2722"
+        strokeWidth="0.6"
+      />
+      {isDouble && (
+        <line
+          x1={x + w / 2}
+          y1={y + 4}
+          x2={x + w / 2}
+          y2={floorY}
+          stroke="#2B2722"
+          strokeWidth="0.8"
+        />
+      )}
+      {/* CAD swing triangle */}
+      {!isDouble ? (
+        <path
+          d={
+            isRight
+              ? `M${x + w - 4} ${y + 4} L${x + 4} ${y + h / 2} L${x + w - 4} ${floorY}`
+              : `M${x + 4} ${y + 4} L${x + w - 4} ${y + h / 2} L${x + 4} ${floorY}`
+          }
+          fill="none"
+          stroke="#2B2722"
+          strokeOpacity="0.45"
+          strokeDasharray="3 2"
+          strokeWidth="0.8"
+        />
+      ) : null}
+      {/* Door lever handle */}
+      <line
+        x1={handleX}
+        y1={floorY - h * 0.48}
+        x2={handleX + (isRight ? 6 : -6)}
+        y2={floorY - h * 0.48}
+        stroke="#C9CED4"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <text
+        x={x + w / 2}
+        y={floorY + 12}
+        fill={selected ? '#D4A359' : '#B9B3A9'}
+        fontSize="8"
+        fontWeight={selected ? 'bold' : 'normal'}
+        textAnchor="middle"
+      >
+        Kapı {w} cm
+      </text>
+    </g>
   );
 }
 
@@ -266,80 +424,128 @@ function Module2DRect({
       />
 
       {/* Drawers */}
-      {mod.drawerCount > 0 &&
-        Array.from({ length: mod.drawerCount }).map((_, idx) => {
-          const drawerTotalH =
-            mod.doorCount > 0
-              ? h * Math.min(0.45, mod.drawerCount * 0.14)
-              : h;
-          const dh = drawerTotalH / mod.drawerCount;
-          const dy =
-            mod.doorCount > 0 ? y + h - drawerTotalH + idx * dh : y + idx * dh;
-          return (
-            <g key={idx}>
-              <rect
-                x={x + 1.5}
-                y={dy + 1}
-                width={Math.max(4, w - 3)}
-                height={Math.max(2, dh - 2)}
-                fill="none"
-                stroke={palette.stroke}
-                strokeWidth="0.7"
-              />
-              <line
-                x1={x + w * 0.36}
-                y1={dy + dh / 2}
-                x2={x + w * 0.64}
-                y2={dy + dh / 2}
-                stroke={palette.handle}
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
-            </g>
-          );
-        })}
+      {(() => {
+        const isTallOvenNiche =
+          Boolean(mod.isAppliance) &&
+          mod.heightCm >= 120 &&
+          (mod.drawerCount > 0 ||
+            mod.templateId.includes('ankastre') ||
+            mod.label.toLowerCase().includes('fırın'));
+        const bottomZoneCm = isTallOvenNiche
+          ? Math.min(72, mod.heightCm * 0.36)
+          : 0;
+        const nicheHCm = isTallOvenNiche
+          ? Math.min(60, Math.max(42, mod.heightCm - bottomZoneCm - 30))
+          : 0;
+        const upperStartCm = bottomZoneCm + nicheHCm;
+        const scaleY = h / Math.max(1, mod.heightCm);
+        const drawerTotalH = isTallOvenNiche
+          ? bottomZoneCm * scaleY
+          : mod.doorCount > 0
+            ? h * Math.min(0.45, mod.drawerCount * 0.14)
+            : h;
+        const upperDoorH = isTallOvenNiche
+          ? Math.max(10, (mod.heightCm - upperStartCm) * scaleY)
+          : mod.drawerCount > 0
+            ? h - drawerTotalH
+            : h;
 
-      {/* Doors */}
-      {mod.doorCount > 0 &&
-        Array.from({ length: mod.doorCount }).map((_, idx) => {
-          const doorAreaH =
-            mod.drawerCount > 0
-              ? h - h * Math.min(0.45, mod.drawerCount * 0.14)
-              : h;
-          const dw = w / mod.doorCount;
-          const dx = x + idx * dw;
-          const handleX =
-            mod.doorCount === 1
-              ? dx + dw - 5
-              : idx % 2 === 0
-                ? dx + dw - 4.5
-                : dx + 4.5;
-          const handleY =
-            mod.zone === 'wall' ? y + doorAreaH - 12 : y + 12;
+        return (
+          <>
+            {mod.drawerCount > 0 &&
+              Array.from({ length: mod.drawerCount }).map((_, idx) => {
+                const dh = drawerTotalH / mod.drawerCount;
+                const dy =
+                  mod.doorCount > 0 || isTallOvenNiche
+                    ? y + h - drawerTotalH + idx * dh
+                    : y + idx * dh;
+                return (
+                  <g key={idx}>
+                    <rect
+                      x={x + 1.5}
+                      y={dy + 1}
+                      width={Math.max(4, w - 3)}
+                      height={Math.max(2, dh - 2)}
+                      fill="none"
+                      stroke={palette.stroke}
+                      strokeWidth="0.7"
+                    />
+                    <line
+                      x1={x + w * 0.36}
+                      y1={dy + dh / 2}
+                      x2={x + w * 0.64}
+                      y2={dy + dh / 2}
+                      stroke={palette.handle}
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                    />
+                  </g>
+                );
+              })}
 
-          return (
-            <g key={idx}>
-              <rect
-                x={dx + 1}
-                y={y + 1}
-                width={Math.max(4, dw - 2)}
-                height={Math.max(6, doorAreaH - 2)}
-                fill="none"
-                stroke={palette.stroke}
-                strokeWidth="0.7"
-              />
-              <line
-                x1={handleX}
-                y1={handleY - 5}
-                x2={handleX}
-                y2={handleY + 5}
-                stroke={palette.handle}
-                strokeWidth="1.4"
-                strokeLinecap="round"
-              />
-            </g>
-          );
-        })}
+            {isTallOvenNiche && (
+              <g>
+                <rect
+                  x={x + 2}
+                  y={y + upperDoorH}
+                  width={Math.max(8, w - 4)}
+                  height={Math.max(12, nicheHCm * scaleY)}
+                  fill="#17191C"
+                  stroke="#7D848B"
+                  strokeWidth="0.9"
+                  rx="1"
+                />
+                <rect
+                  x={x + 5}
+                  y={y + upperDoorH + 6}
+                  width={Math.max(4, w - 10)}
+                  height={Math.max(6, nicheHCm * scaleY - 12)}
+                  fill="#0D0F12"
+                  stroke="#4B5057"
+                  strokeWidth="0.6"
+                />
+              </g>
+            )}
+
+            {mod.doorCount > 0 &&
+              Array.from({ length: mod.doorCount }).map((_, idx) => {
+                const dw = w / mod.doorCount;
+                const dx = x + idx * dw;
+                const handleX =
+                  mod.doorCount === 1
+                    ? dx + dw - 5
+                    : idx % 2 === 0
+                      ? dx + dw - 4.5
+                      : dx + 4.5;
+                const handleY =
+                  mod.zone === 'wall' ? y + upperDoorH - 12 : y + 12;
+
+                return (
+                  <g key={idx}>
+                    <rect
+                      x={dx + 1}
+                      y={y + 1}
+                      width={Math.max(4, dw - 2)}
+                      height={Math.max(6, upperDoorH - 2)}
+                      fill="none"
+                      stroke={palette.stroke}
+                      strokeWidth="0.7"
+                    />
+                    <line
+                      x1={handleX}
+                      y1={handleY - 5}
+                      x2={handleX}
+                      y2={handleY + 5}
+                      stroke={palette.handle}
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                    />
+                  </g>
+                );
+              })}
+          </>
+        );
+      })()}
 
       {/* Sink indicator */}
       {mod.isSink && (

@@ -1,21 +1,15 @@
-import {
-  Armchair,
-  Bath,
-  ChefHat,
-  Copy,
-  DoorClosed,
-  Plus,
-  Sparkles,
-  Trash2,
-  Tv,
-  X,
-} from 'lucide-react';
+import { Copy, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { CATEGORIES, CATEGORY_MAP } from '../data/presets';
 import { calculateProjectCost, formatTRY } from '../engine/costing';
 import { generateCutlist } from '../engine/cutlist';
 import { optimizeCuttingPlan } from '../engine/nesting';
-import type { Project, ProjectCategory } from '../types/furniture';
+import type { Project, ProjectCategory, RoomShape } from '../types/furniture';
+import {
+  CategoryBlueprintSvg,
+  KesimProLogo,
+  RoomShapeSvg,
+} from './CadIcons';
 
 interface ProjectsScreenProps {
   projects: Project[];
@@ -25,21 +19,15 @@ interface ProjectsScreenProps {
     name: string;
     customerName: string;
     category: ProjectCategory;
+    roomShape: RoomShape;
     wallWidthCm: number;
+    sideWallWidthCm: number;
     wallHeightCm: number;
     usePreset: boolean;
   }) => void;
   onDuplicateProject: (id: string) => void;
   onDeleteProject: (id: string) => void;
 }
-
-const CATEGORY_ICONS: Record<ProjectCategory, typeof ChefHat> = {
-  mutfak: ChefHat,
-  banyo: Bath,
-  vestiyer: DoorClosed,
-  tv_unitesi: Tv,
-  gardirop: Armchair,
-};
 
 export function ProjectsScreen({
   projects,
@@ -54,7 +42,9 @@ export function ProjectsScreen({
   );
   const [projName, setProjName] = useState('');
   const [customerName, setCustomerName] = useState('');
+  const [roomShape, setRoomShape] = useState<RoomShape>('I');
   const [wallWidth, setWallWidth] = useState(360);
+  const [sideWallWidth, setSideWallWidth] = useState(220);
   const [wallHeight, setWallHeight] = useState(260);
   const [usePreset, setUsePreset] = useState(true);
 
@@ -63,7 +53,9 @@ export function ProjectsScreen({
     setModalCategory(cat);
     setProjName(`${meta.label} Projesi`);
     setCustomerName('');
+    setRoomShape('I');
     setWallWidth(meta.defaultWallWidthCm);
+    setSideWallWidth(meta.defaultSideWallWidthCm);
     setWallHeight(meta.defaultWallHeightCm);
     setUsePreset(true);
   };
@@ -75,7 +67,9 @@ export function ProjectsScreen({
       name: projName,
       customerName,
       category: modalCategory,
+      roomShape,
       wallWidthCm: wallWidth,
+      sideWallWidthCm: sideWallWidth,
       wallHeightCm: wallHeight,
       usePreset,
     });
@@ -83,90 +77,68 @@ export function ProjectsScreen({
   };
 
   return (
-    <div className="space-y-5 pb-24">
-      {/* Hero Banner */}
-      <div className="rounded-2xl border border-[#2A2723] bg-gradient-to-br from-[#1E1C18] via-[#181715] to-[#131210] p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#D4A359] text-[#111110] font-extrabold text-sm">
-                K
-              </span>
-              <h1 className="text-lg font-bold tracking-tight text-[#F3F1EC]">
-                Kesim<span className="text-[#D4A359]">Pro</span>
+    <div className="space-y-6 pb-8">
+      {/* Category Launch Grid with Bespoke CAD Blueprints */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 border-b border-[#252320] pb-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <KesimProLogo className="h-8 w-8 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="text-sm font-bold tracking-wide text-[#F3F1EC]">
+                YENİ PROJE ŞABLONU SEÇİN
               </h1>
+              <p className="text-[11px] text-[#8C867C]">
+                Düz (I), Köşe (L) ve 4 Duvar Oda (4D) ile parametrik çizim ve kesim stüdyosu
+              </p>
             </div>
-            <p className="mt-1 text-xs text-[#9C968C]">
-              Kategori seç, ölçüyü gir — kesim listesi, levha planı ve maliyet
-              anında hazır.
-            </p>
           </div>
-          <span className="rounded-full border border-[#D4A359]/30 bg-[#D4A359]/10 px-2.5 py-1 text-[10px] font-semibold text-[#D4A359]">
-            Atölye v1.0
+          <span className="hidden sm:inline shrink-0 font-mono text-[10px] text-[#D4A359]">
+            5 KATEGORİ
           </span>
         </div>
-      </div>
 
-      {/* Category Cards */}
-      <section>
-        <div className="mb-2.5 flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9C968C]">
-            Yeni Proje Başlat
-          </h2>
-          <span className="text-[11px] text-[#D4A359]">Kategori Seçin</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          {CATEGORIES.map((cat, idx) => {
-            const Icon = CATEGORY_ICONS[cat.id];
-            const isLastOdd = idx === CATEGORIES.length - 1;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => openCreateModal(cat.id)}
-                className={`group flex items-start gap-3 rounded-xl border border-[#262421] bg-[#1A1917] p-3 text-left transition active:scale-[0.98] hover:border-[#D4A359]/50 ${
-                  isLastOdd ? 'col-span-2' : ''
-                }`}
-              >
-                <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10"
-                  style={{ backgroundColor: `${cat.accentHex}20` }}
-                >
-                  <Icon
-                    className="h-5 w-5"
-                    style={{ color: cat.accentHex }}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => openCreateModal(cat.id)}
+              className="group flex flex-col justify-between rounded-md border border-[#252320] bg-[#141312] p-3 text-left transition hover:border-[#D4A359]/70 hover:bg-[#191715]"
+            >
+              <div className="flex items-start justify-between">
+                <div className="rounded border border-[#2A2723] bg-[#0C0C0B] p-1.5 text-[#D4A359]">
+                  <CategoryBlueprintSvg
+                    category={cat.id}
+                    className="h-9 w-9"
                   />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-sm font-semibold text-[#F3F1EC]">
-                      {cat.label}
-                    </span>
-                    <Plus className="h-3.5 w-3.5 text-[#9C968C] group-hover:text-[#D4A359]" />
-                  </div>
-                  <p className="mt-0.5 line-clamp-1 text-[11px] text-[#9C968C]">
-                    {cat.subtitle}
-                  </p>
+                <Plus className="h-4 w-4 text-[#6E6961] group-hover:text-[#D4A359]" />
+              </div>
+
+              <div className="mt-3">
+                <div className="text-xs font-bold tracking-wide text-[#F3F1EC]">
+                  {cat.label}
                 </div>
-              </button>
-            );
-          })}
+                <div className="mt-0.5 text-[10px] text-[#8C867C] line-clamp-1">
+                  {cat.subtitle}
+                </div>
+              </div>
+            </button>
+          ))}
         </div>
       </section>
 
-      {/* Saved Projects */}
-      <section>
-        <div className="mb-2.5 flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9C968C]">
-            Kayıtlı Projeler ({projects.length})
+      {/* Saved Projects Workspace Grid */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between border-b border-[#252320] pb-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#9C968C]">
+            KAYITLI PROJELER ({projects.length})
           </h2>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {projects.map((proj) => {
             const cat = CATEGORY_MAP[proj.category];
-            const Icon = CATEGORY_ICONS[proj.category];
             const cutlist = generateCutlist(proj);
             const plan = optimizeCuttingPlan(cutlist.parts, proj.settings);
             const cost = calculateProjectCost(proj, cutlist, plan);
@@ -176,37 +148,39 @@ export function ProjectsScreen({
               <div
                 key={proj.id}
                 onClick={() => onSelectProject(proj.id)}
-                className={`cursor-pointer rounded-xl border p-3.5 transition active:scale-[0.99] ${
+                className={`cursor-pointer rounded-md border p-3.5 transition ${
                   isActive
-                    ? 'border-[#D4A359]/70 bg-[#1D1B17]'
-                    : 'border-[#262421] bg-[#1A1917]'
+                    ? 'border-[#D4A359] bg-[#181612]'
+                    : 'border-[#252320] bg-[#141312] hover:border-[#3A3731]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                      style={{ backgroundColor: `${cat.accentHex}22` }}
-                    >
-                      <Icon
-                        className="h-4.5 w-4.5"
-                        style={{ color: cat.accentHex }}
+                    <div className="shrink-0 rounded border border-[#2A2723] bg-[#0C0C0B] p-1.5 text-[#D4A359]">
+                      <CategoryBlueprintSvg
+                        category={proj.category}
+                        className="h-7 w-7"
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="truncate text-sm font-semibold text-[#F3F1EC]">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="truncate text-sm font-bold text-[#F3F1EC]">
                           {proj.name}
                         </h3>
                         {isActive && (
-                          <span className="shrink-0 rounded bg-[#D4A359]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#D4A359]">
+                          <span className="shrink-0 rounded-xs bg-[#D4A359] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0C0C0B]">
                             AKTİF
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#9C968C]">
-                        {cat.label} • {proj.wallWidthCm}×{proj.wallHeightCm} cm
-                        {proj.customerName ? ` • ${proj.customerName}` : ''}
+                      <p className="font-mono text-[10px] text-[#8C867C]">
+                        {cat.label} •{' '}
+                        {proj.roomShape === 'O'
+                          ? `4 Duvar Oda ${proj.wallWidthCm}×${proj.sideWallWidthCm ?? 220}`
+                          : proj.roomShape === 'L'
+                            ? `L ${proj.wallWidthCm}×${proj.sideWallWidthCm ?? 220}`
+                            : `${proj.wallWidthCm}×${proj.wallHeightCm}`}{' '}
+                        cm
                       </p>
                     </div>
                   </div>
@@ -219,9 +193,9 @@ export function ProjectsScreen({
                         e.stopPropagation();
                         onDuplicateProject(proj.id);
                       }}
-                      className="rounded-lg p-1.5 text-[#9C968C] hover:bg-[#262421] hover:text-[#F3F1EC]"
+                      className="rounded p-1.5 text-[#8C867C] hover:bg-[#252320] hover:text-[#F3F1EC]"
                     >
-                      <Copy className="h-4 w-4" />
+                      <Copy className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -230,31 +204,37 @@ export function ProjectsScreen({
                         e.stopPropagation();
                         onDeleteProject(proj.id);
                       }}
-                      className="rounded-lg p-1.5 text-[#9C968C] hover:bg-red-500/15 hover:text-red-400"
+                      className="rounded p-1.5 text-[#8C867C] hover:bg-red-500/15 hover:text-red-400"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
 
-                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#262421] pt-2.5 text-[11px]">
+                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#23211E] pt-2.5 font-mono text-[11px]">
                   <div>
-                    <span className="text-[#8C867C]">Modül / Parça</span>
-                    <p className="font-semibold text-[#F3F1EC] tabular-nums">
-                      {proj.modules.length} mod. / {cutlist.totalPieceCount} ad.
-                    </p>
+                    <span className="block text-[9px] text-[#8C867C]">
+                      MODÜL / PARÇA
+                    </span>
+                    <span className="font-semibold text-[#F3F1EC] tabular-nums">
+                      {proj.modules.length} / {cutlist.totalPieceCount}
+                    </span>
                   </div>
                   <div>
-                    <span className="text-[#8C867C]">Levha / Verim</span>
-                    <p className="font-semibold text-[#F3F1EC] tabular-nums">
-                      {plan.totalSheets} plaka • %{plan.overallEfficiencyPct}
-                    </p>
+                    <span className="block text-[9px] text-[#8C867C]">
+                      LEVHA / VERİM
+                    </span>
+                    <span className="font-semibold text-[#F3F1EC] tabular-nums">
+                      {plan.totalSheets} pl. • %{plan.overallEfficiencyPct}
+                    </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[#8C867C]">Tahmini Tutar</span>
-                    <p className="font-bold text-[#D4A359] tabular-nums">
+                    <span className="block text-[9px] text-[#8C867C]">
+                      TEKLİF
+                    </span>
+                    <span className="font-bold text-[#D4A359] tabular-nums">
                       {formatTRY(cost.grandTotal)}
-                    </p>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -265,120 +245,231 @@ export function ProjectsScreen({
 
       {/* New Project Modal */}
       {modalCategory && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-3">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-2 sm:p-3">
           <form
             onSubmit={handleSubmit}
-            className="w-full max-w-md rounded-2xl border border-[#2D2A26] bg-[#1A1917] p-4 shadow-2xl space-y-3.5"
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-md border border-[#2E2B27] bg-[#141312] p-4 shadow-2xl space-y-3.5"
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#D4A359]" />
-                <h3 className="text-base font-bold text-[#F3F1EC]">
-                  Yeni {CATEGORY_MAP[modalCategory].label} Projesi
-                </h3>
-              </div>
+            <div className="flex items-center justify-between border-b border-[#252320] pb-2">
+              <h3 className="text-sm font-bold text-[#F3F1EC]">
+                YENİ {CATEGORY_MAP[modalCategory].label.toUpperCase()} PROJESİ
+              </h3>
               <button
                 type="button"
                 onClick={() => setModalCategory(null)}
-                className="rounded-lg p-1 text-[#9C968C] hover:bg-[#262421]"
+                className="rounded p-1 text-[#9C968C] hover:bg-[#252320]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-2.5">
-              <div>
-                <label className="mb-1 block text-xs text-[#9C968C]">
-                  Proje Adı
-                </label>
-                <input
-                  type="text"
-                  value={projName}
-                  onChange={(e) => setProjName(e.target.value)}
-                  className="w-full rounded-xl border border-[#2E2B27] bg-[#121110] px-3 py-2 text-sm text-[#F3F1EC] outline-none focus:border-[#D4A359]"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs text-[#9C968C]">
-                  Müşteri / Atölye Notu (Opsiyonel)
-                </label>
-                <input
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Örn: Ahmet Bey Daire 4"
-                  className="w-full rounded-xl border border-[#2E2B27] bg-[#121110] px-3 py-2 text-sm text-[#F3F1EC] placeholder:text-[#5F5B54] outline-none focus:border-[#D4A359]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-xs text-[#9C968C]">
-                    Duvar Genişliği (cm)
+                  <label className="mb-1 block text-[10px] font-semibold text-[#9C968C]">
+                    Proje Adı
                   </label>
                   <input
-                    type="number"
-                    min={80}
-                    max={1000}
-                    value={wallWidth}
-                    onChange={(e) => setWallWidth(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#2E2B27] bg-[#121110] px-3 py-2 text-sm text-[#F3F1EC] tabular-nums outline-none focus:border-[#D4A359]"
+                    type="text"
+                    value={projName}
+                    onChange={(e) => setProjName(e.target.value)}
+                    className="w-full rounded border border-[#2E2B27] bg-[#0C0C0B] px-2.5 py-1.5 text-xs text-[#F3F1EC] outline-none focus:border-[#D4A359]"
+                    required
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-[#9C968C]">
-                    Tavan Yüksekliği (cm)
+                  <label className="mb-1 block text-[10px] font-semibold text-[#9C968C]">
+                    Müşteri / Not
                   </label>
                   <input
-                    type="number"
-                    min={180}
-                    max={450}
-                    value={wallHeight}
-                    onChange={(e) => setWallHeight(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#2E2B27] bg-[#121110] px-3 py-2 text-sm text-[#F3F1EC] tabular-nums outline-none focus:border-[#D4A359]"
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Örn: Daire 4"
+                    className="w-full rounded border border-[#2E2B27] bg-[#0C0C0B] px-2.5 py-1.5 text-xs text-[#F3F1EC] placeholder:text-[#5F5B54] outline-none focus:border-[#D4A359]"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              {/* Room Shape Selector (I vs L vs O) */}
+              <div>
+                <span className="mb-1 block text-[10px] font-semibold text-[#9C968C]">
+                  Oda / Duvar Tipi
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRoomShape('I')}
+                    className={`flex items-center gap-1.5 rounded border p-2 text-left text-xs ${
+                      roomShape === 'I'
+                        ? 'border-[#D4A359] bg-[#D4A359]/12 text-[#F3F1EC]'
+                        : 'border-[#2E2B27] bg-[#0C0C0B] text-[#9C968C]'
+                    }`}
+                  >
+                    <RoomShapeSvg shape="I" className="h-4 w-4 shrink-0 text-[#D4A359]" />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[11px]">Düz (I)</div>
+                      <div className="text-[9px] opacity-75">Tek hat</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoomShape('L')}
+                    className={`flex items-center gap-1.5 rounded border p-2 text-left text-xs ${
+                      roomShape === 'L'
+                        ? 'border-[#D4A359] bg-[#D4A359]/12 text-[#F3F1EC]'
+                        : 'border-[#2E2B27] bg-[#0C0C0B] text-[#9C968C]'
+                    }`}
+                  >
+                    <RoomShapeSvg shape="L" className="h-4 w-4 shrink-0 text-[#D4A359]" />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[11px]">Köşe (L)</div>
+                      <div className="text-[9px] opacity-75">A + B</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoomShape('O')}
+                    className={`flex items-center gap-1.5 rounded border p-2 text-left text-xs ${
+                      roomShape === 'O'
+                        ? 'border-[#D4A359] bg-[#D4A359]/12 text-[#F3F1EC]'
+                        : 'border-[#2E2B27] bg-[#0C0C0B] text-[#9C968C]'
+                    }`}
+                  >
+                    <RoomShapeSvg shape="O" className="h-4 w-4 shrink-0 text-[#D4A359]" />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[11px]">Oda (4D)</div>
+                      <div className="text-[9px] opacity-75">4 Duvar+Ada</div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Wall dimensions with sliders */}
+              <div className="space-y-2 rounded border border-[#252320] bg-[#0C0C0B] p-2.5">
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[10px]">
+                    <span className="text-[#9C968C]">Oda Genişliği — Duvar A</span>
+                    <span className="font-mono font-bold text-[#D4A359] tabular-nums">
+                      {wallWidth} cm
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={120}
+                      max={900}
+                      step={5}
+                      value={wallWidth}
+                      onChange={(e) => setWallWidth(Number(e.target.value))}
+                      className="cad-slider flex-1"
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={80}
+                      max={1000}
+                      value={wallWidth}
+                      onChange={(e) => setWallWidth(Number(e.target.value))}
+                      className="w-16 rounded border border-[#2E2B27] bg-[#141312] px-2 py-1 font-mono text-xs text-[#F3F1EC] tabular-nums outline-none focus:border-[#D4A359]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[10px]">
+                    <span className="text-[#9C968C]">
+                      {roomShape === 'I'
+                        ? 'Oda Derinliği / Uzunluğu'
+                        : 'Oda Uzunluğu (Duvar B/D)'}
+                    </span>
+                    <span className="font-mono font-bold text-[#D4A359] tabular-nums">
+                      {sideWallWidth} cm
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={120}
+                      max={800}
+                      step={5}
+                      value={sideWallWidth}
+                      onChange={(e) => setSideWallWidth(Number(e.target.value))}
+                      className="cad-slider flex-1"
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={80}
+                      max={800}
+                      value={sideWallWidth}
+                      onChange={(e) => setSideWallWidth(Number(e.target.value))}
+                      className="w-16 rounded border border-[#2E2B27] bg-[#141312] px-2 py-1 font-mono text-xs text-[#F3F1EC] tabular-nums outline-none focus:border-[#D4A359]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[10px]">
+                    <span className="text-[#9C968C]">Tavan Yüksekliği</span>
+                    <span className="font-mono font-bold text-[#D4A359] tabular-nums">
+                      {wallHeight} cm
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={200}
+                      max={400}
+                      step={5}
+                      value={wallHeight}
+                      onChange={(e) => setWallHeight(Number(e.target.value))}
+                      className="cad-slider flex-1"
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={180}
+                      max={450}
+                      value={wallHeight}
+                      onChange={(e) => setWallHeight(Number(e.target.value))}
+                      className="w-16 rounded border border-[#2E2B27] bg-[#141312] px-2 py-1 font-mono text-xs text-[#F3F1EC] tabular-nums outline-none focus:border-[#D4A359]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setUsePreset(true)}
-                  className={`rounded-xl border p-2.5 text-left text-xs transition ${
+                  className={`rounded border p-2 text-left text-xs ${
                     usePreset
                       ? 'border-[#D4A359] bg-[#D4A359]/12 text-[#F3F1EC]'
-                      : 'border-[#2E2B27] bg-[#121110] text-[#9C968C]'
+                      : 'border-[#2E2B27] bg-[#0C0C0B] text-[#9C968C]'
                   }`}
                 >
                   <div className="font-semibold">Örnek Yerleşimle</div>
-                  <div className="mt-0.5 text-[10px] opacity-80">
-                    Hazır modüllerle başla
-                  </div>
+                  <div className="text-[10px] opacity-75">Hazır başlangıç</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setUsePreset(false)}
-                  className={`rounded-xl border p-2.5 text-left text-xs transition ${
+                  className={`rounded border p-2 text-left text-xs ${
                     !usePreset
                       ? 'border-[#D4A359] bg-[#D4A359]/12 text-[#F3F1EC]'
-                      : 'border-[#2E2B27] bg-[#121110] text-[#9C968C]'
+                      : 'border-[#2E2B27] bg-[#0C0C0B] text-[#9C968C]'
                   }`}
                 >
                   <div className="font-semibold">Boş Duvar</div>
-                  <div className="mt-0.5 text-[10px] opacity-80">
-                    Modülleri tek tek ekle
-                  </div>
+                  <div className="text-[10px] opacity-75">Sıfırdan diz</div>
                 </button>
               </div>
             </div>
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-[#D4A359] py-2.5 text-sm font-bold text-[#111110] transition active:scale-[0.98]"
+              className="w-full rounded bg-[#D4A359] py-2 text-xs font-bold text-[#0C0C0B] hover:bg-[#dfb26b]"
             >
-              Tasarım Ekranını Aç
+              3D TASARIM STÜDYOSUNU AÇ
             </button>
           </form>
         </div>

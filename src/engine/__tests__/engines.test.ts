@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialDemoProjects } from '../../data/presets';
-import type { CutPart, PlacedRect } from '../../types/furniture';
+import {
+  DEFAULT_ROOM_DOOR,
+  MODULE_TEMPLATES,
+  createInitialDemoProjects,
+  instantiateTemplate,
+} from '../../data/presets';
+import type { CutPart, PlacedRect, RoomDoor } from '../../types/furniture';
+import {
+  boxesOverlap3D,
+  buildCabinet3DGeometry,
+  computeDraggedModuleX,
+  fitProjectToRoomBounds,
+  getModuleWall,
+  getModuleWorldAABB,
+  resolveCollisionFreeDoorX,
+  resolveCollisionFreeX,
+  snapModuleToNeighbor,
+  snapModulesInZone,
+  updateModuleWithAutoSnap,
+} from '../cabinet3d';
 import { calculateProjectCost } from '../costing';
 import { generateCutlist } from '../cutlist';
 import { optimizeCuttingPlan } from '../nesting';
@@ -35,11 +53,12 @@ describe('KesimPro Calculation Engines', () => {
     expect(sinkRails[0].widthMm).toBe(800 - 2 * 18); // 764 mm
 
     // Check hardware counts are positive and consistent
-    expect(res.hardware.hinges).toBeGreaterThan(10);
-    expect(res.hardware.drawerSlides).toBe(3);
+    expect(res.hardware.hinges).toBeGreaterThan(8);
+    expect(res.hardware.drawerSlides).toBe(6); // 3 + 2 + 1
+    expect(res.hardware.pistons).toBe(4); // m_ust_kalkar has 2 lift_up flaps -> 4 pistons
     expect(res.hardware.handles).toBeGreaterThan(10);
-    expect(res.hardware.legs).toBe(5 * 4); // 4 floor + 1 tall = 5 modules
-    expect(res.hardware.countertopMeters).toBeCloseTo(3.0, 2); // 60 + 80 + 80 + 80 = 300 cm
+    expect(res.hardware.legs).toBe(5 * 4 + 3); // 4 floor (4 each) + 1 tall (4) + 1 curved (3) = 23
+    expect(res.hardware.countertopMeters).toBeCloseTo(3.0, 2); // 60 + 80 + 80 + 45 + 35 = 300 cm
   });
 
   it('optimizeCuttingPlan packs all demo parts inside board trim bounds with zero overlap', () => {
@@ -150,5 +169,345 @@ describe('KesimPro Calculation Engines', () => {
     };
     const costHigher = calculateProjectCost(pricierProject, cutlist, plan);
     expect(costHigher.grandTotal).toBeGreaterThan(cost.grandTotal);
+  });
+
+  it('buildCabinet3DGeometry respects doorGapMm, shelves, drawers, sink rails, and plinth', () => {
+    const doubleDoorMod = kitchen.modules.find(
+      (m) => m.doorCount === 2 && !m.isSink && m.doorStyle !== 'lift_up'
+    )!;
+    const geom3 = buildCabinet3DGeometry(doubleDoorMod, {
+      ...kitchen.settings,
+      doorGapMm: 3,
+    });
+    const geom8 = buildCabinet3DGeometry(doubleDoorMod, {
+      ...kitchen.settings,
+      doorGapMm: 8,
+    });
+    expect(geom3.doors.length).toBe(2);
+    expect(geom3.doors[0].size[0]).toBeGreaterThan(geom8.doors[0].size[0]);
+    expect(geom3.doors[0].size[0] - geom8.doors[0].size[0]).toBeCloseTo(0.005, 4);
+
+    // Sink module uses 2 top rails instead of solid top panel
+    const sinkMod = kitchen.modules.find((m) => m.isSink)!;
+    const sinkGeom = buildCabinet3DGeometry(sinkMod, kitchen.settings);
+    const railCount = sinkGeom.staticParts.filter((p) =>
+      p.id.startsWith('top_rail_')
+    ).length;
+    expect(railCount).toBe(2);
+    expect(sinkGeom.staticParts.some((p) => p.id === 'plinth')).toBe(true);
+
+    // Drawer module builds front klapa + 4 interior box parts per drawer
+    const drawerMod = kitchen.modules.find((m) => m.drawerCount === 3)!;
+    const drawerGeom = buildCabinet3DGeometry(drawerMod, kitchen.settings);
+    expect(drawerGeom.drawers.length).toBe(3);
+    expect(drawerGeom.drawers[0].boxParts.length).toBe(4);
+  });
+
+  it('magnetic snap functions align cabinets flush without overlap and shift neighbors on resize', () => {
+    // Spread modules apart with gaps and verify snapModulesInZone makes them flush
+    const gapped = kitchen.modules.map((m, idx) => ({
+      ...m,
+      xCm: m.xCm + idx * 15,
+    }));
+    const snapped = snapModulesInZone(gapped, kitchen.wallWidthCm);
+    const floorRow = snapped
+      .filter((m) => m.zone !== 'wall')
+      .sort((a, b) => a.xCm - b.xCm);
+    let cursor = 0;
+    for (const m of floorRow) {
+      expect(m.xCm).toBe(cursor);
+      cursor += m.widthCm;
+    }
+
+    // Resizing a floor cabinet with autoSnap shifts modules to its right by deltaW
+    const secondFloor = floorRow[1];
+    const thirdFloor = floorRow[2];
+    const resized = updateModuleWithAutoSnap(
+      snapped,
+      secondFloor.id,
+      { widthCm: secondFloor.widthCm + 20 },
+      kitchen.wallWidthCm,
+      true
+    );
+    const updatedThird = resized.find((m) => m.id === thirdFloor.id)!;
+    expect(updatedThird.xCm).toBe(thirdFloor.xCm + 20);
+
+    // snapModuleToNeighbor pulls a shifted module flush to its left neighbor
+    const shiftedBack = resized.map((m) =>
+      m.id === updatedThird.id ? { ...m, xCm: m.xCm + 25 } : m
+    );
+    const snappedLeft = snapModuleToNeighbor(
+      shiftedBack,
+      updatedThird.id,
+      'left',
+      kitchen.wallWidthCm
+    );
+    const finalThird = snappedLeft.find((m) => m.id === updatedThird.id)!;
+    const finalSecond = snappedLeft.find((m) => m.id === secondFloor.id)!;
+    expect(finalThird.xCm).toBe(finalSecond.xCm + finalSecond.widthCm);
+  });
+
+  it('standalone appliances produce zero wood cut parts while dishwashers keep countertop length', () => {
+    const hoodTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_davlumbaz')!;
+    const fridgeTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_buzdolabi')!;
+    const dwTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_bulasik')!;
+
+    const appProject = {
+      ...kitchen,
+      modules: [
+        instantiateTemplate(hoodTpl, 0, 'a1', 'A'),
+        instantiateTemplate(fridgeTpl, 80, 'a2', 'A'),
+        instantiateTemplate(dwTpl, 155, 'a3', 'A'),
+      ],
+    };
+    const cut = generateCutlist(appProject);
+    expect(cut.parts).toEqual([]);
+    expect(cut.totalPieceCount).toBe(0);
+    expect(cut.hardware.countertopMeters).toBeCloseTo(0.6, 2);
+  });
+
+  it('supports verticalDividers, lift_up piston doors, and curved end modules', () => {
+    const customTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_ozel_kasa')!;
+    const liftTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_ust_kalkar')!;
+    const curvedTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_kavis_alt')!;
+
+    const customMod = instantiateTemplate(customTpl, 0, 'c1', 'A');
+    const liftMod = instantiateTemplate(liftTpl, 80, 'c2', 'A');
+    const curvedMod = instantiateTemplate(curvedTpl, 160, 'c3', 'A');
+
+    const proj = {
+      ...kitchen,
+      modules: [customMod, liftMod, curvedMod],
+    };
+    const cut = generateCutlist(proj);
+    expect(cut.parts.some((p) => p.partName === 'İç Dikey Bölme')).toBe(true);
+    expect(cut.parts.some((p) => p.partName === 'Kalkar Kapak (Pistonlu)')).toBe(
+      true
+    );
+    expect(cut.parts.some((p) => p.partName === 'Kavisli Oval Kapak')).toBe(
+      true
+    );
+    expect(cut.hardware.pistons).toBe(4);
+
+    const gCustom = buildCabinet3DGeometry(customMod, kitchen.settings);
+    expect(gCustom.staticParts.some((p) => p.id === 'divider_0')).toBe(true);
+
+    const gLift = buildCabinet3DGeometry(liftMod, kitchen.settings);
+    expect(gLift.doors[0].openAxis).toBe('x');
+
+    const gCurved = buildCabinet3DGeometry(curvedMod, kitchen.settings);
+    expect(gCurved.isCurvedEnd).toBe(true);
+  });
+
+  it('supports independent L-room Wall A/B snapping and computeDraggedModuleX magnetic snap', () => {
+    const lKitchen = demoProjects[1]; // L Köşe Mutfak — 320×220
+    expect(lKitchen.roomShape).toBe('L');
+
+    const snapped = snapModulesInZone(
+      lKitchen.modules,
+      lKitchen.wallWidthCm,
+      lKitchen.sideWallWidthCm,
+      'L'
+    );
+    const wallBFloor = snapped
+      .filter((m) => getModuleWall(m) === 'B' && m.zone !== 'wall')
+      .sort((a, b) => a.xCm - b.xCm);
+    // Wall A has a corner cabinet touching 315..320cm, so Wall B clears 60cm corner
+    expect(wallBFloor[0].xCm).toBe(60);
+
+    // Dragging a module within 6cm of neighbor snaps flush
+    const secondWallA = snapped.find((m) => m.id.includes('_l2'))!;
+    const dragSnap = computeDraggedModuleX(
+      snapped,
+      secondWallA.id,
+      78, // neighbor ends at 75cm, within 6cm threshold
+      lKitchen.wallWidthCm,
+      6
+    );
+    expect(dragSnap.xCm).toBe(75);
+    expect(dragSnap.snappedToCm).toBe(75);
+  });
+
+  it('fason workshop costing computes cutting/banding labor, transport, and profit margin', () => {
+    const cut = generateCutlist(kitchen);
+    const plan = optimizeCuttingPlan(cut.parts, kitchen.settings);
+    const cost = calculateProjectCost(kitchen, cut, plan);
+
+    expect(cost.fasonSubtotal).toBeGreaterThan(0);
+    expect(cost.profitAmount).toBeGreaterThan(0);
+    expect(cost.categories.some((c) => c.key === 'fason')).toBe(true);
+    expect(cost.categories.some((c) => c.key === 'kar')).toBe(true);
+  });
+
+  it('Ankastre Fırın Boy keeps oven niche completely open with no black static box or full-height blocker doors', () => {
+    const ovenTall = kitchen.modules.find((m) =>
+      m.templateId.includes('ankastre')
+    )!;
+    expect(ovenTall).toBeDefined();
+
+    const geom = buildCabinet3DGeometry(ovenTall, kitchen.settings);
+    expect(geom.ovenNiche).toBeDefined();
+    expect(geom.ovenNiche!.heightM).toBeCloseTo(0.6, 2);
+    expect(geom.staticParts.some((p) => p.id === 'appliance_oven')).toBe(false);
+
+    const backPanel = geom.staticParts.find((p) => p.id === 'back_panel')!;
+    expect(backPanel.explodeDir[2]).toBeGreaterThanOrEqual(-0.05);
+
+    // Doors start strictly above the open oven niche (~1.32m), never covering it
+    const nicheTopM = geom.ovenNiche!.centerY + geom.ovenNiche!.heightM / 2;
+    for (const door of geom.doors) {
+      const doorBottomM = door.pivotPos[1] - door.size[1] / 2;
+      expect(doorBottomM).toBeGreaterThanOrEqual(nicheTopM - 0.01);
+    }
+
+    // Cutlist splits oven shelves and upper doors
+    const cut = generateCutlist({ ...kitchen, modules: [ovenTall] });
+    expect(cut.parts.some((p) => p.partName === 'Fırın Ara Tabla (Sabit)')).toBe(
+      true
+    );
+    const doorPart = cut.parts.find((p) => p.materialGroup === 'kapak' && p.partName.startsWith('Kapak'));
+    expect(doorPart).toBeDefined();
+    expect(doorPart!.heightMm).toBeLessThan(900);
+  });
+
+  it('enforces zero 3D AABB overlap across 4-wall Oda room, island, drags, and full walls', () => {
+    const odaProject = demoProjects.find((p) => p.roomShape === 'O')!;
+    expect(odaProject).toBeDefined();
+    const roomW = odaProject.wallWidthCm;
+    const sideW = odaProject.sideWallWidthCm ?? 300;
+
+    // No two modules overlap in 3D space inside the demo 4-wall + island room
+    for (let i = 0; i < odaProject.modules.length; i++) {
+      for (let j = i + 1; j < odaProject.modules.length; j++) {
+        const a = getModuleWorldAABB(odaProject.modules[i], roomW, sideW);
+        const b = getModuleWorldAABB(odaProject.modules[j], roomW, sideW);
+        expect(boxesOverlap3D(a, b)).toBe(false);
+      }
+    }
+
+    // Dragging Wall A #2 (x=60, w=60) right into #3 (x=120, w=80) cannot overlap
+    const wallAMod2 = odaProject.modules.find((m) => m.id.includes('_o2'))!;
+    const dragIntoNeighbor = computeDraggedModuleX(
+      odaProject.modules,
+      wallAMod2.id,
+      140,
+      roomW,
+      6,
+      roomW,
+      sideW
+    );
+    const probedA = getModuleWorldAABB(
+      { ...wallAMod2, xCm: dragIntoNeighbor.xCm },
+      roomW,
+      sideW
+    );
+    const neighbor3 = getModuleWorldAABB(
+      odaProject.modules.find((m) => m.id.includes('_o3'))!,
+      roomW,
+      sideW
+    );
+    expect(boxesOverlap3D(probedA, neighbor3)).toBe(false);
+
+    // Dragging Wall B dishwasher (x=60) into Wall A corner cabinet (0..60) is blocked at >=60
+    const wallBMod = odaProject.modules.find((m) => m.id.includes('_o9'))!;
+    const dragCorner = resolveCollisionFreeX(
+      odaProject.modules,
+      wallBMod,
+      roomW,
+      sideW,
+      10,
+      6
+    );
+    expect(dragCorner).not.toBeNull();
+    expect(dragCorner!.xCm).toBeGreaterThanOrEqual(60);
+
+    // Full wall rejects adding another 60cm floor cabinet on Wall A
+    const extraTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_alt_3c')!;
+    const fullProbe = instantiateTemplate(extraTpl, 0, 'full', 'A');
+    const fullAttempt = resolveCollisionFreeX(
+      odaProject.modules,
+      fullProbe,
+      roomW,
+      sideW,
+      0,
+      0
+    );
+    expect(fullAttempt).toBeNull();
+  });
+
+  it('prevents door-cabinet 3D collisions, keeps cutlist untouched, and safely bounds room shrinking', () => {
+    const modTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_alt_3c')!;
+    const wallDoor: RoomDoor = {
+      id: 'd_test',
+      ...DEFAULT_ROOM_DOOR,
+      wall: 'A',
+      xCm: 0,
+      widthCm: 90,
+      heightCm: 210,
+      swing: 'in_left',
+    };
+
+    // Trying to place a 60cm cabinet inside the 0..90cm doorway shifts it past 90cm
+    const modProbe = instantiateTemplate(modTpl, 0, 'door_mod', 'A');
+    const modPlacement = resolveCollisionFreeX(
+      [],
+      modProbe,
+      260,
+      220,
+      20,
+      6,
+      [wallDoor]
+    );
+    expect(modPlacement).not.toBeNull();
+    expect(modPlacement!.xCm).toBeGreaterThanOrEqual(90);
+
+    // Full wall packed with cabinets rejects placing a 90cm door on Wall A
+    const odaProject = demoProjects.find((p) => p.roomShape === 'O')!;
+    const fullWallDoor = resolveCollisionFreeDoorX(
+      odaProject.modules,
+      odaProject.doors ?? [],
+      wallDoor,
+      odaProject.wallWidthCm,
+      odaProject.sideWallWidthCm ?? 300,
+      0,
+      0
+    );
+    expect(fullWallDoor).toBeNull();
+
+    // Doors are architectural (not included in wood cutlist)
+    const cutWithoutDoor = generateCutlist({ ...kitchen, doors: [] });
+    const cutWithDoor = generateCutlist({ ...kitchen, doors: [wallDoor] });
+    expect(cutWithDoor.totalPieceCount).toBe(cutWithoutDoor.totalPieceCount);
+
+    // Shrinking room width with slack shifts edge items safely inward; packed width returns ok=false
+    const roomMod1 = instantiateTemplate(modTpl, 0, 'rm1', 'A');
+    const roomMod2 = instantiateTemplate(modTpl, 220, 'rm2', 'A'); // at 220..280
+    const shrinkFit = fitProjectToRoomBounds({
+      modules: [roomMod1, roomMod2],
+      doors: [],
+      roomShape: 'I',
+      wallWidthCm: 240,
+      sideWallWidthCm: 220,
+      wallHeightCm: 260,
+    });
+    expect(shrinkFit.ok).toBe(true);
+    expect(shrinkFit.modules[1].xCm + shrinkFit.modules[1].widthCm).toBeLessThanOrEqual(240);
+    expect(
+      boxesOverlap3D(
+        getModuleWorldAABB(shrinkFit.modules[0], 240, 220),
+        getModuleWorldAABB(shrinkFit.modules[1], 240, 220)
+      )
+    ).toBe(false);
+
+    // Shrinking below minimum combined width (120cm) fails safely
+    const overShrink = fitProjectToRoomBounds({
+      modules: [roomMod1, roomMod2],
+      doors: [],
+      roomShape: 'I',
+      wallWidthCm: 100,
+      sideWallWidthCm: 220,
+      wallHeightCm: 260,
+    });
+    expect(overShrink.ok).toBe(false);
   });
 });

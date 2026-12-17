@@ -22,20 +22,17 @@ interface CutlistScreenProps {
   onNotify: (msg: string) => void;
 }
 
-const MAT_BADGE: Record<
-  MaterialGroup,
-  { label: string; cls: string }
-> = {
+const MAT_BADGE: Record<MaterialGroup, { label: string; cls: string }> = {
   govde: {
-    label: 'Gövde',
+    label: 'GÖVDE',
     cls: 'bg-[#D4A359]/15 text-[#D4A359] border-[#D4A359]/30',
   },
   kapak: {
-    label: 'Kapak',
+    label: 'KAPAK',
     cls: 'bg-[#6E7F5E]/20 text-[#9AB384] border-[#6E7F5E]/40',
   },
   arkalik: {
-    label: 'Arkalık',
+    label: 'ARKALIK',
     cls: 'bg-[#8C867C]/15 text-[#B9B3A9] border-[#8C867C]/30',
   },
 };
@@ -81,7 +78,7 @@ export function CutlistScreen({
         return;
       }
     } catch {
-      // fallback to clipboard
+      // fallback
     }
     try {
       await navigator.clipboard.writeText(text);
@@ -99,70 +96,77 @@ export function CutlistScreen({
   };
 
   return (
-    <div className="space-y-3.5 pb-24">
-      {/* KPI Strip */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="rounded-xl border border-[#262421] bg-[#1A1917] p-2.5">
-          <span className="text-[10px] text-[#8C867C]">Toplam Parça</span>
-          <p className="text-base font-bold text-[#F3F1EC] tabular-nums">
-            {cutlist.totalPieceCount}{' '}
-            <span className="text-[11px] font-normal text-[#9C968C]">adet</span>
-          </p>
+    <div className="space-y-3.5 pb-8">
+      {/* Top KPI + Actions Bar */}
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2.5">
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-md border border-[#252320] bg-[#141312] p-2.5">
+            <span className="font-mono text-[10px] text-[#8C867C]">
+              TOPLAM PARÇA
+            </span>
+            <p className="font-mono text-base font-bold text-[#F3F1EC] tabular-nums">
+              {cutlist.totalPieceCount}{' '}
+              <span className="text-[11px] font-normal text-[#8C867C]">ad.</span>
+            </p>
+          </div>
+          <div className="rounded-md border border-[#252320] bg-[#141312] p-2.5">
+            <span className="font-mono text-[10px] text-[#8C867C]">
+              NET ALAN
+            </span>
+            <p className="font-mono text-base font-bold text-[#D4A359] tabular-nums">
+              {cutlist.totalAreaM2}{' '}
+              <span className="text-[11px] font-normal text-[#8C867C]">m²</span>
+            </p>
+          </div>
+          <div className="rounded-md border border-[#252320] bg-[#141312] p-2.5">
+            <span className="font-mono text-[10px] text-[#8C867C]">
+              PVC KENAR BANDI
+            </span>
+            <p className="font-mono text-base font-bold text-[#F3F1EC] tabular-nums">
+              {cutlist.totalEdgeBandM}{' '}
+              <span className="text-[11px] font-normal text-[#8C867C]">m</span>
+            </p>
+          </div>
         </div>
-        <div className="rounded-xl border border-[#262421] bg-[#1A1917] p-2.5">
-          <span className="text-[10px] text-[#8C867C]">Net Alan</span>
-          <p className="text-base font-bold text-[#D4A359] tabular-nums">
-            {cutlist.totalAreaM2}{' '}
-            <span className="text-[11px] font-normal text-[#9C968C]">m²</span>
-          </p>
-        </div>
-        <div className="rounded-xl border border-[#262421] bg-[#1A1917] p-2.5">
-          <span className="text-[10px] text-[#8C867C]">Kenar Bandı</span>
-          <p className="text-base font-bold text-[#F3F1EC] tabular-nums">
-            {cutlist.totalEdgeBandM}{' '}
-            <span className="text-[11px] font-normal text-[#9C968C]">m</span>
-          </p>
+
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={handlePdf}
+            className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#D4A359] px-3 py-2 text-xs font-bold text-[#0C0C0B]"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            PDF
+          </button>
+          <button
+            type="button"
+            onClick={handleCsv}
+            className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#252320] bg-[#141312] px-3 py-2 text-xs font-semibold text-[#F3F1EC] hover:border-[#D4A359]/60"
+          >
+            <Download className="h-3.5 w-3.5 text-[#D4A359]" />
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#252320] bg-[#141312] px-3 py-2 text-xs font-semibold text-[#F3F1EC] hover:border-[#6E7F5E]"
+          >
+            <Share2 className="h-3.5 w-3.5 text-[#6E7F5E]" />
+            Paylaş
+          </button>
         </div>
       </div>
 
-      {/* Export Bar */}
-      <div className="grid grid-cols-3 gap-2">
-        <button
-          type="button"
-          onClick={handlePdf}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#D4A359] py-2 text-xs font-bold text-[#111110] active:scale-95"
-        >
-          <FileText className="h-3.5 w-3.5" />
-          PDF Çıktı
-        </button>
-        <button
-          type="button"
-          onClick={handleCsv}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2E2B27] bg-[#1A1917] py-2 text-xs font-semibold text-[#F3F1EC] active:scale-95"
-        >
-          <Download className="h-3.5 w-3.5 text-[#D4A359]" />
-          CSV / Excel
-        </button>
-        <button
-          type="button"
-          onClick={handleCopySummary}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2E2B27] bg-[#1A1917] py-2 text-xs font-semibold text-[#F3F1EC] active:scale-95"
-        >
-          <Share2 className="h-3.5 w-3.5 text-[#6E7F5E]" />
-          Paylaş
-        </button>
-      </div>
-
-      {/* Search & Filter */}
-      <div className="space-y-2">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8C867C]" />
+      {/* Filter Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8C867C]" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Parça, modül veya kod ara (örn: Kapak, G1)..."
-            className="w-full rounded-xl border border-[#262421] bg-[#1A1917] pl-9 pr-3 py-2 text-xs text-[#F3F1EC] placeholder:text-[#6E6961] outline-none focus:border-[#D4A359]"
+            className="w-full rounded-md border border-[#252320] bg-[#141312] pl-8 pr-3 py-1.5 text-xs text-[#F3F1EC] placeholder:text-[#6E6961] outline-none focus:border-[#D4A359]"
           />
         </div>
 
@@ -179,10 +183,10 @@ export function CutlistScreen({
               key={key}
               type="button"
               onClick={() => setFilter(key)}
-              className={`shrink-0 rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition ${
+              className={`shrink-0 rounded border px-2.5 py-1 text-[11px] font-semibold transition ${
                 filter === key
                   ? 'border-[#D4A359] bg-[#D4A359]/15 text-[#D4A359]'
-                  : 'border-[#262421] bg-[#1A1917] text-[#9C968C]'
+                  : 'border-[#252320] bg-[#141312] text-[#9C968C]'
               }`}
             >
               {label}
@@ -191,25 +195,25 @@ export function CutlistScreen({
         </div>
       </div>
 
-      {/* Cutlist Rows */}
-      <div className="space-y-1.5">
+      {/* Technical Cutlist Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
         {filteredParts.map((part) => {
           const badge = MAT_BADGE[part.materialGroup];
           return (
             <div
               key={part.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[#262421] bg-[#1A1917] px-3 py-2.5"
+              className="flex items-center justify-between gap-2 rounded-md border border-[#252320] bg-[#141312] px-3 py-2"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-[#111110] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#D4A359] border border-[#2E2B27]">
+                  <span className="rounded-xs bg-[#0C0C0B] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#D4A359] border border-[#2A2723]">
                     {part.code}
                   </span>
                   <span className="truncate text-xs font-semibold text-[#F3F1EC]">
                     {part.partName}
                   </span>
                   <span
-                    className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${badge.cls}`}
+                    className={`rounded-xs border px-1 py-0.5 font-mono text-[9px] font-bold ${badge.cls}`}
                   >
                     {badge.label}
                   </span>
@@ -220,32 +224,31 @@ export function CutlistScreen({
               </div>
 
               <div className="flex items-center gap-3 shrink-0">
-                {/* 4-edge PVC band glyph */}
                 <div
                   title="Kenar Bandı Yönleri"
-                  className="grid grid-cols-3 grid-rows-3 h-5 w-5 rounded bg-[#121110] p-0.5"
+                  className="grid grid-cols-3 grid-rows-3 h-5 w-5 rounded-xs bg-[#0C0C0B] p-0.5 border border-[#252320]"
                 >
                   <div
-                    className={`col-start-2 h-0.5 rounded ${part.edgeBand.top ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
+                    className={`col-start-2 h-0.5 ${part.edgeBand.top ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
                   />
                   <div
-                    className={`row-start-2 w-0.5 rounded ${part.edgeBand.left ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
+                    className={`row-start-2 w-0.5 ${part.edgeBand.left ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
                   />
-                  <div className="row-start-2 col-start-2 bg-[#23211E] rounded-xs" />
+                  <div className="row-start-2 col-start-2 bg-[#1E1C19]" />
                   <div
-                    className={`row-start-2 col-start-3 w-0.5 justify-self-end rounded ${part.edgeBand.right ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
+                    className={`row-start-2 col-start-3 w-0.5 justify-self-end ${part.edgeBand.right ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
                   />
                   <div
-                    className={`row-start-3 col-start-2 h-0.5 self-end rounded ${part.edgeBand.bottom ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
+                    className={`row-start-3 col-start-2 h-0.5 self-end ${part.edgeBand.bottom ? 'bg-[#D4A359]' : 'bg-[#2A2723]'}`}
                   />
                 </div>
 
-                <div className="text-right tabular-nums">
+                <div className="text-right font-mono tabular-nums">
                   <div className="text-xs font-bold text-[#F3F1EC]">
                     {part.widthMm} × {part.heightMm}
                   </div>
                   <div className="text-[10px] font-semibold text-[#D4A359]">
-                    {part.qty} adet
+                    {part.qty} ad.
                   </div>
                 </div>
               </div>
@@ -254,7 +257,7 @@ export function CutlistScreen({
         })}
 
         {filteredParts.length === 0 && (
-          <div className="rounded-xl border border-dashed border-[#2A2723] p-6 text-center text-xs text-[#8C867C]">
+          <div className="md:col-span-2 rounded-md border border-dashed border-[#2A2723] p-6 text-center text-xs text-[#8C867C]">
             Gösterilecek parça bulunamadı.
           </div>
         )}
