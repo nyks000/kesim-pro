@@ -11,6 +11,7 @@ import type {
   PerimeterWallId,
   Project,
   RoomDoor,
+  RoomWindow,
 } from '../types/furniture';
 
 interface ElevationViewProps {
@@ -19,6 +20,8 @@ interface ElevationViewProps {
   onSelectModule: (id: string) => void;
   selectedDoorId?: string | null;
   onSelectDoor?: (id: string) => void;
+  selectedWindowId?: string | null;
+  onSelectWindow?: (id: string) => void;
 }
 
 export function ElevationView({
@@ -27,6 +30,8 @@ export function ElevationView({
   onSelectModule,
   selectedDoorId,
   onSelectDoor,
+  selectedWindowId,
+  onSelectWindow,
 }: ElevationViewProps) {
   const [viewMode, setViewMode] = useState<'2d' | 'iso'>('2d');
   const [activeWall, setActiveWall] = useState<PerimeterWallId>('A');
@@ -46,6 +51,9 @@ export function ElevationView({
   const wallColor = project.settings.wallColor || '#181715';
   const modules = project.modules.filter((m) => getModuleWall(m) === currentWall);
   const wallDoors = (project.doors ?? []).filter((d) => d.wall === currentWall);
+  const wallWindows = (project.windows ?? []).filter(
+    (w) => w.wall === currentWall
+  );
   const hasCountertop = CATEGORY_MAP[category].hasCountertop;
 
   // SVG coordinate system: add margins for wall dimension labels
@@ -239,6 +247,18 @@ export function ElevationView({
               />
             ))}
 
+            {/* Architectural Room Windows */}
+            {wallWindows.map((win) => (
+              <Window2DElevation
+                key={win.id}
+                win={win}
+                x={marginL + win.xCm}
+                y={cmToY(win.sillHeightCm, win.heightCm)}
+                selected={win.id === selectedWindowId}
+                onSelect={() => onSelectWindow?.(win.id)}
+              />
+            ))}
+
             {/* Modules */}
             {modules.map((mod) => (
               <Module2DRect
@@ -371,6 +391,68 @@ function Door2DElevation({
         textAnchor="middle"
       >
         Kapı {w} cm
+      </text>
+    </g>
+  );
+}
+
+function Window2DElevation({
+  win,
+  x,
+  y,
+  selected,
+  onSelect,
+}: {
+  win: RoomWindow;
+  x: number;
+  y: number;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const palette = ROOM_DOOR_COLORS[win.color] ?? ROOM_DOOR_COLORS.white;
+  const w = win.widthCm;
+  const h = win.heightCm;
+  return (
+    <g onClick={onSelect} className="cursor-pointer">
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        fill={palette.leafHex}
+        stroke={selected ? '#D4A359' : '#2E2B27'}
+        strokeWidth={selected ? 2 : 0.9}
+        rx={1}
+      />
+      <rect
+        x={x + 4}
+        y={y + 4}
+        width={Math.max(8, w - 8)}
+        height={Math.max(8, h - 8)}
+        fill="#7FB9E8"
+        fillOpacity="0.65"
+        stroke="#2E2B27"
+        strokeWidth="0.6"
+      />
+      {w >= 95 && (
+        <line
+          x1={x + w / 2}
+          y1={y + 4}
+          x2={x + w / 2}
+          y2={y + h - 4}
+          stroke={palette.leafHex}
+          strokeWidth="2.4"
+        />
+      )}
+      <text
+        x={x + w / 2}
+        y={y - 4}
+        fill={selected ? '#D4A359' : '#9BD0FA'}
+        fontSize="7.5"
+        fontWeight={selected ? 'bold' : 'normal'}
+        textAnchor="middle"
+      >
+        Pencere {w}×{h}
       </text>
     </g>
   );

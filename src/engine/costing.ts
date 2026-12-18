@@ -1,4 +1,4 @@
-import { DEFAULT_PRICING } from '../data/presets';
+import { DEFAULT_PRICING, KAPAK_COST_MODES } from '../data/presets';
 import type {
   CostAnalysis,
   CostCategoryItem,
@@ -14,16 +14,31 @@ export function calculateProjectCost(
 ): CostAnalysis {
   const pricing = { ...DEFAULT_PRICING, ...project.pricing };
   const { modules } = project;
-  const { hardware, totalEdgeBandM } = cutlist;
+  const { hardware, totalEdgeBandM, parts } = cutlist;
 
   const govdeSheets = plan.byMaterial.govde.sheetCount;
   const kapakSheets = plan.byMaterial.kapak.sheetCount;
   const arkalikSheets = plan.byMaterial.arkalik.sheetCount;
 
+  const kapakMode = pricing.kapakCostMode ?? 'sheet';
+  const isM2Kapak = kapakMode !== 'sheet';
+  const kapakAreaM2 = parts
+    .filter((p) => p.materialGroup === 'kapak')
+    .reduce((sum, p) => sum + (p.widthMm * p.heightMm * p.qty) / 1_000_000, 0);
+
+  const kapakCost = isM2Kapak
+    ? Math.round(kapakAreaM2 * (pricing.kapakM2Price ?? 1950))
+    : kapakSheets * pricing.kapakSheetPrice;
+
   const woodCost =
     govdeSheets * pricing.govdeSheetPrice +
-    kapakSheets * pricing.kapakSheetPrice +
+    kapakCost +
     arkalikSheets * pricing.arkalikSheetPrice;
+
+  const kapakModeMeta = KAPAK_COST_MODES.find((m) => m.id === kapakMode);
+  const kapakDetail = isM2Kapak
+    ? `${govdeSheets} Gövde + ${kapakAreaM2.toFixed(2)} m² ${kapakModeMeta?.shortLabel ?? 'Kapak'} + ${arkalikSheets} Arkalık`
+    : `${govdeSheets} Gövde + ${kapakSheets} Kapak + ${arkalikSheets} Arkalık`;
 
   const accessoriesCost =
     hardware.hinges * pricing.hingePrice +
@@ -39,12 +54,18 @@ export function calculateProjectCost(
     totalEdgeBandM * pricing.edgeBandPricePerMeter
   );
 
+  const shelfPinUnit = pricing.shelfPinPrice ?? 4;
+  const minifixUnit = pricing.minifixPrice ?? 12;
   const hardwareAndLegsCost =
     hardware.legs * pricing.legPrice +
-    hardware.shelfPins * 4 +
-    hardware.minifixSets * 12;
+    hardware.shelfPins * shelfPinUnit +
+    hardware.minifixSets * minifixUnit;
 
-  const fasonCuttingCost = plan.totalSheets * pricing.cuttingFeePerSheet;
+  // When doors are ordered ready-made by m² (Membran/Akrilik/Lake), workshop cuts only govde + arkalik sheets
+  const cutSheetsCount = isM2Kapak
+    ? govdeSheets + arkalikSheets
+    : plan.totalSheets;
+  const fasonCuttingCost = cutSheetsCount * pricing.cuttingFeePerSheet;
   const fasonBandingCost = Math.round(
     totalEdgeBandM * pricing.edgeBandingFeePerMeter
   );
@@ -68,15 +89,15 @@ export function calculateProjectCost(
   const rawCategories: Array<Omit<CostCategoryItem, 'percent'>> = [
     {
       key: 'ahsap',
-      label: 'Ahşap & Plaka',
-      detail: `${govdeSheets} Gövde + ${kapakSheets} Kapak + ${arkalikSheets} Arkalık`,
+      label: 'Ahşap & Kapak',
+      detail: kapakDetail,
       amount: woodCost,
       color: '#D4A359',
     },
     {
       key: 'fason',
       label: 'Fason Kesim & Bant İşçiliği',
-      detail: `${plan.totalSheets} plaka kesim + ${totalEdgeBandM} m bantlama`,
+      detail: `${cutSheetsCount} plaka kesim + ${totalEdgeBandM} m bantlama`,
       amount: fasonSubtotal,
       color: '#B87C4C',
     },

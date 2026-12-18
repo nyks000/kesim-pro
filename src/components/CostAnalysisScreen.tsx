@@ -1,11 +1,20 @@
-import { ChevronDown, ChevronUp, FileText, Share2, Sliders } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  RotateCcw,
+  Save,
+  Share2,
+  Sliders,
+} from 'lucide-react';
 import { useState } from 'react';
-import { DEFAULT_PRICING } from '../data/presets';
+import { DEFAULT_PRICING, KAPAK_COST_MODES } from '../data/presets';
 import { formatTRY } from '../engine/costing';
 import { exportProjectPdf, formatWhatsAppSummary } from '../engine/export';
 import type {
   CostAnalysis,
   CutlistResult,
+  KapakCostMode,
   OptimizationResult,
   PricingConfig,
   Project,
@@ -17,6 +26,8 @@ interface CostAnalysisScreenProps {
   plan: OptimizationResult;
   cost: CostAnalysis;
   onUpdatePricing: (patch: Partial<PricingConfig>) => void;
+  onSavePricingAsDefault?: () => boolean;
+  onResetPricingToFactory?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -26,10 +37,13 @@ export function CostAnalysisScreen({
   plan,
   cost,
   onUpdatePricing,
+  onSavePricingAsDefault,
+  onResetPricingToFactory,
   onNotify,
 }: CostAnalysisScreenProps) {
   const [editPricingOpen, setEditPricingOpen] = useState(true);
   const pricing = { ...DEFAULT_PRICING, ...project.pricing };
+  const kapakMode: KapakCostMode = pricing.kapakCostMode ?? 'sheet';
 
   const radius = 54;
   const circumference = 2 * Math.PI * radius;
@@ -261,80 +275,170 @@ export function CostAnalysisScreen({
             </button>
 
             {editPricingOpen && (
-              <div className="grid grid-cols-2 gap-2 border-t border-[#252320] p-3">
-                <PriceInput
-                  label="Gövde Plaka (₺)"
-                  value={pricing.govdeSheetPrice}
-                  onChange={(v) => onUpdatePricing({ govdeSheetPrice: v })}
-                />
-                <PriceInput
-                  label="Kapak Plaka (₺)"
-                  value={pricing.kapakSheetPrice}
-                  onChange={(v) => onUpdatePricing({ kapakSheetPrice: v })}
-                />
-                <PriceInput
-                  label="Arkalık Plaka (₺)"
-                  value={pricing.arkalikSheetPrice}
-                  onChange={(v) => onUpdatePricing({ arkalikSheetPrice: v })}
-                />
-                <PriceInput
-                  label="Tezgah / m (₺)"
-                  value={pricing.countertopPricePerMeter}
-                  onChange={(v) =>
-                    onUpdatePricing({ countertopPricePerMeter: v })
-                  }
-                />
-                <PriceInput
-                  label="Fason Kesim / Plaka (₺)"
-                  value={pricing.cuttingFeePerSheet}
-                  onChange={(v) => onUpdatePricing({ cuttingFeePerSheet: v })}
-                />
-                <PriceInput
-                  label="Bant İşçiliği / m (₺)"
-                  value={pricing.edgeBandingFeePerMeter}
-                  onChange={(v) =>
-                    onUpdatePricing({ edgeBandingFeePerMeter: v })
-                  }
-                />
-                <PriceInput
-                  label="Menteşe Adet (₺)"
-                  value={pricing.hingePrice}
-                  onChange={(v) => onUpdatePricing({ hingePrice: v })}
-                />
-                <PriceInput
-                  label="Çekmece Rayı (₺)"
-                  value={pricing.drawerSlidePrice}
-                  onChange={(v) => onUpdatePricing({ drawerSlidePrice: v })}
-                />
-                <PriceInput
-                  label="Gazlı Piston (₺)"
-                  value={pricing.pistonPrice}
-                  onChange={(v) => onUpdatePricing({ pistonPrice: v })}
-                />
-                <PriceInput
-                  label="Kulp Adet (₺)"
-                  value={pricing.handlePrice}
-                  onChange={(v) => onUpdatePricing({ handlePrice: v })}
-                />
-                <PriceInput
-                  label="PVC Bant Malz. / m (₺)"
-                  value={pricing.edgeBandPricePerMeter}
-                  onChange={(v) =>
-                    onUpdatePricing({ edgeBandPricePerMeter: v })
-                  }
-                />
-                <PriceInput
-                  label="Nakliye & Montaj (₺)"
-                  value={pricing.assemblyTransportFlat}
-                  onChange={(v) =>
-                    onUpdatePricing({ assemblyTransportFlat: v })
-                  }
-                />
-                <PriceInput
-                  label="Atölye Kâr Marjı (%)"
-                  value={pricing.profitMarginPercent}
-                  onChange={(v) => onUpdatePricing({ profitMarginPercent: v })}
-                />
+              <div className="space-y-3 border-t border-[#252320] p-3">
+                {/* Kapak Hesap Yöntemi (Plaka vs Membran/Akrilik/Lake m²) */}
+                <div className="rounded border border-[#252320] bg-[#0C0C0B] p-2 space-y-1.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#9C968C]">
+                    Kapak Malzeme &amp; Hesaplama Tipi
+                  </span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {KAPAK_COST_MODES.map((km) => (
+                      <button
+                        key={km.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdatePricing({
+                            kapakCostMode: km.id,
+                            ...(km.id !== 'sheet'
+                              ? { kapakM2Price: km.defaultM2Price }
+                              : {}),
+                          })
+                        }
+                        className={`rounded border px-2 py-1.5 text-left text-[10px] font-semibold transition ${
+                          kapakMode === km.id
+                            ? 'border-[#D4A359] bg-[#D4A359]/15 text-[#D4A359]'
+                            : 'border-[#252320] bg-[#141312] text-[#9C968C]'
+                        }`}
+                      >
+                        {km.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <PriceInput
+                    label="Gövde Plaka (₺)"
+                    value={pricing.govdeSheetPrice}
+                    onChange={(v) => onUpdatePricing({ govdeSheetPrice: v })}
+                  />
+                  {kapakMode === 'sheet' ? (
+                    <PriceInput
+                      label="Kapak Plaka (₺)"
+                      value={pricing.kapakSheetPrice}
+                      onChange={(v) => onUpdatePricing({ kapakSheetPrice: v })}
+                    />
+                  ) : (
+                    <PriceInput
+                      label="Hazır Kapak / m² (₺)"
+                      value={pricing.kapakM2Price ?? 1950}
+                      onChange={(v) => onUpdatePricing({ kapakM2Price: v })}
+                    />
+                  )}
+                  <PriceInput
+                    label="Arkalık Plaka (₺)"
+                    value={pricing.arkalikSheetPrice}
+                    onChange={(v) => onUpdatePricing({ arkalikSheetPrice: v })}
+                  />
+                  <PriceInput
+                    label="Tezgah / m (₺)"
+                    value={pricing.countertopPricePerMeter}
+                    onChange={(v) =>
+                      onUpdatePricing({ countertopPricePerMeter: v })
+                    }
+                  />
+                  <PriceInput
+                    label="Fason Kesim / Plaka (₺)"
+                    value={pricing.cuttingFeePerSheet}
+                    onChange={(v) =>
+                      onUpdatePricing({ cuttingFeePerSheet: v })
+                    }
+                  />
+                  <PriceInput
+                    label="Bant İşçiliği / m (₺)"
+                    value={pricing.edgeBandingFeePerMeter}
+                    onChange={(v) =>
+                      onUpdatePricing({ edgeBandingFeePerMeter: v })
+                    }
+                  />
+                  <PriceInput
+                    label="Menteşe Adet (₺)"
+                    value={pricing.hingePrice}
+                    onChange={(v) => onUpdatePricing({ hingePrice: v })}
+                  />
+                  <PriceInput
+                    label="Çekmece Rayı (₺)"
+                    value={pricing.drawerSlidePrice}
+                    onChange={(v) => onUpdatePricing({ drawerSlidePrice: v })}
+                  />
+                  <PriceInput
+                    label="Gazlı Piston (₺)"
+                    value={pricing.pistonPrice}
+                    onChange={(v) => onUpdatePricing({ pistonPrice: v })}
+                  />
+                  <PriceInput
+                    label="Kulp Adet (₺)"
+                    value={pricing.handlePrice}
+                    onChange={(v) => onUpdatePricing({ handlePrice: v })}
+                  />
+                  <PriceInput
+                    label="Minifiks Takım (₺)"
+                    value={pricing.minifixPrice ?? 12}
+                    onChange={(v) => onUpdatePricing({ minifixPrice: v })}
+                  />
+                  <PriceInput
+                    label="Raf Pimi Adet (₺)"
+                    value={pricing.shelfPinPrice ?? 4}
+                    onChange={(v) => onUpdatePricing({ shelfPinPrice: v })}
+                  />
+                  <PriceInput
+                    label="PVC Bant Malz. / m (₺)"
+                    value={pricing.edgeBandPricePerMeter}
+                    onChange={(v) =>
+                      onUpdatePricing({ edgeBandPricePerMeter: v })
+                    }
+                  />
+                  <PriceInput
+                    label="Nakliye & Montaj (₺)"
+                    value={pricing.assemblyTransportFlat}
+                    onChange={(v) =>
+                      onUpdatePricing({ assemblyTransportFlat: v })
+                    }
+                  />
+                  <PriceInput
+                    label="Atölye Kâr Marjı (%)"
+                    value={pricing.profitMarginPercent}
+                    onChange={(v) =>
+                      onUpdatePricing({ profitMarginPercent: v })
+                    }
+                  />
+                </div>
+
+                {/* Persistent Default Pricing Actions */}
+                {(onSavePricingAsDefault || onResetPricingToFactory) && (
+                  <div className="flex flex-wrap gap-2 pt-1 border-t border-[#252320]">
+                    {onSavePricingAsDefault && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ok = onSavePricingAsDefault();
+                          onNotify(
+                            ok
+                              ? 'Birim fiyatlar atölye varsayılanı olarak kaydedildi.'
+                              : 'Fiyatlar kaydedilemedi.'
+                          );
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded border border-[#D4A359]/50 bg-[#D4A359]/12 px-2.5 py-2 text-[11px] font-semibold text-[#D4A359] hover:bg-[#D4A359]/22"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        Varsayılan Fiyatım Yap
+                      </button>
+                    )}
+                    {onResetPricingToFactory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetPricingToFactory();
+                          onNotify('Birim fiyatlar fabrika değerlerine döndü.');
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded border border-[#252320] bg-[#0C0C0B] px-2.5 py-2 text-[11px] font-semibold text-[#9C968C] hover:text-[#F3F1EC]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Sıfırla
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

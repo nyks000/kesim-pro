@@ -8,13 +8,45 @@ export type ProjectCategory =
 export type RoomShape = 'I' | 'L' | 'O';
 export type PerimeterWallId = 'A' | 'B' | 'C' | 'D';
 export type WallId = PerimeterWallId | 'island';
-export type FloorStyle = 'dark_tile' | 'oak_parquet' | 'light_marble' | 'concrete';
+export type WallStyle =
+  | 'matte_paint'
+  | 'ceramic_tile'
+  | 'subway_tile'
+  | 'white_marble'
+  | 'wood_slat'
+  | 'travertine_stone'
+  | 'micro_concrete';
+export type FloorStyle =
+  | 'oak_parquet'
+  | 'walnut_parquet'
+  | 'herringbone_wood'
+  | 'rustic_pine'
+  | 'light_marble'
+  | 'dark_marble'
+  | 'ceramic_beige'
+  | 'concrete'
+  | 'dark_tile';
+export type BacksplashStyle =
+  | 'match_countertop'
+  | 'white_marble'
+  | 'subway_tile'
+  | 'anthracite'
+  | 'oak';
 export type DoorSwing = 'in_left' | 'in_right' | 'out_left' | 'out_right';
 export type RoomDoorColor = 'oak' | 'walnut' | 'white' | 'anthracite';
 export type CountertopColor = 'anthracite' | 'marble' | 'oak' | 'concrete';
 export type CabinetZone = 'floor' | 'wall' | 'tall';
 export type DoorStyle = 'standard' | 'left' | 'right' | 'lift_up' | 'open';
 export type StandaloneApplianceType = 'hood' | 'fridge' | 'dishwasher';
+export type HandleStyle =
+  | 'bar_modern'
+  | 'knob_round'
+  | 'edge_profile'
+  | 'handleless';
+export type HandleOrientation = 'auto' | 'vertical' | 'horizontal';
+export type HandlePosition = 'auto' | 'top' | 'middle' | 'bottom';
+export type HandleColorId = 'auto' | 'black' | 'brass' | 'inox';
+export type KapakCostMode = 'sheet' | 'm2_membran' | 'm2_akrilik' | 'm2_lake';
 
 export interface RoomDoor {
   id: string;
@@ -27,13 +59,26 @@ export interface RoomDoor {
   color: RoomDoorColor;
 }
 
+export interface RoomWindow {
+  id: string;
+  label: string;
+  wall: PerimeterWallId;
+  xCm: number;
+  widthCm: number;
+  heightCm: number;
+  sillHeightCm: number;
+  color: RoomDoorColor;
+}
+
 export type CabinetColor =
   | 'oak'
   | 'sage'
   | 'cream'
   | 'anthracite'
   | 'walnut'
-  | 'white';
+  | 'white'
+  | 'cashmere'
+  | 'black_matte';
 
 export type MaterialGroup = 'govde' | 'kapak' | 'arkalik';
 
@@ -56,6 +101,12 @@ export interface CabinetModule {
   doorStyle?: DoorStyle;
   verticalDividers?: number;
   color: CabinetColor;
+  carcassColor?: CabinetColor;
+  handleStyle?: HandleStyle;
+  handleOrientation?: HandleOrientation;
+  handlePosition?: HandlePosition;
+  handleColor?: HandleColorId;
+  locked?: boolean;
   isSink?: boolean;
   isAppliance?: boolean;
   isCurvedEnd?: boolean;
@@ -76,7 +127,13 @@ export interface ProjectSettings {
   trimMm: number;
   grainLock: boolean;
   wallColor: string;
+  wallStyle?: WallStyle;
   floorStyle: FloorStyle;
+  floorColor?: string;
+  carcassColor?: CabinetColor;
+  plinthColor?: CabinetColor;
+  backsplashStyle?: BacksplashStyle;
+  showDimensions3D?: boolean;
   showWallGrid: boolean;
   showCrownMolding: boolean;
   showDoorSwingArc: boolean;
@@ -99,6 +156,10 @@ export interface PricingConfig {
   edgeBandingFeePerMeter: number;
   assemblyTransportFlat: number;
   profitMarginPercent: number;
+  kapakCostMode?: KapakCostMode;
+  kapakM2Price?: number;
+  minifixPrice?: number;
+  shelfPinPrice?: number;
 }
 
 export interface Project {
@@ -112,6 +173,7 @@ export interface Project {
   wallHeightCm: number;
   modules: CabinetModule[];
   doors?: RoomDoor[];
+  windows?: RoomWindow[];
   settings: ProjectSettings;
   pricing: PricingConfig;
   updatedAt: string;

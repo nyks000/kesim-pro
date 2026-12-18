@@ -4,6 +4,7 @@ import type {
   ProjectSettings,
   RoomDoor,
   RoomShape,
+  RoomWindow,
   StandaloneApplianceType,
   WallId,
 } from '../types/furniture';
@@ -295,6 +296,10 @@ export function buildCabinet3DGeometry(
   }
 
   // Drawers
+  const handleStyle = mod.handleStyle ?? 'bar_modern';
+  const handleOrientation = mod.handleOrientation ?? 'auto';
+  const handlePosition = mod.handlePosition ?? 'auto';
+  const isHandleless = handleStyle === 'handleless';
   const hasDrawers = mod.drawerCount > 0;
   const drawerAreaH = hasDrawers
     ? isTallOvenNiche
@@ -312,7 +317,24 @@ export function buildCabinet3DGeometry(
     const boxSideH = Math.max(0.05, Math.min(0.16, klapaH - 0.035));
     const boxInnerW = Math.max(0.06, innerW - 0.026 - 2 * T);
     const boxOuterW = boxInnerW + 2 * T;
-    const handleW = Math.min(0.18, klapaW * 0.36);
+    const barW = Math.min(0.18, klapaW * 0.36);
+
+    const drawerHandleSize: Vec3 = isHandleless
+      ? [0, 0, 0]
+      : handleStyle === 'knob_round'
+        ? [0.022, 0.022, 0.022]
+        : handleStyle === 'edge_profile'
+          ? [Math.max(0.08, klapaW - 0.012), 0.012, 0.016]
+          : handleOrientation === 'vertical'
+            ? [0.012, Math.min(0.12, klapaH * 0.52), 0.018]
+            : [barW, 0.012, 0.018];
+
+    const drawerHandleY =
+      handleStyle === 'edge_profile' || handlePosition === 'top'
+        ? klapaH / 2 - 0.016
+        : handlePosition === 'bottom'
+          ? -klapaH / 2 + 0.016
+          : 0;
 
     for (let i = 0; i < mod.drawerCount; i++) {
       const centerY = drawerAreaH - (i + 0.5) * slotH;
@@ -323,8 +345,8 @@ export function buildCabinet3DGeometry(
         id: `drawer_${i}`,
         basePos: [W / 2, centerY, D + doorT / 2 + 0.001],
         frontSize: [klapaW, klapaH, doorT],
-        handleOffset: [0, 0, doorT / 2 + 0.011],
-        handleSize: [handleW, 0.012, 0.018],
+        handleOffset: [0, drawerHandleY, doorT / 2 + 0.011],
+        handleSize: drawerHandleSize,
         boxParts: [
           {
             pos: [-boxOuterW / 2 + T / 2, boxBottomY + boxSideH / 2, boxCenterZ],
@@ -360,6 +382,21 @@ export function buildCabinet3DGeometry(
       const flapW = Math.max(0.1, W - gap);
       const flapH = Math.max(0.1, slotH - gap);
       const handleW = Math.min(0.22, flapW * 0.28);
+      const flapHandleSize: Vec3 = isHandleless
+        ? [0, 0, 0]
+        : handleStyle === 'knob_round'
+          ? [0.022, 0.022, 0.022]
+          : handleStyle === 'edge_profile'
+            ? [Math.max(0.1, flapW - 0.012), 0.012, 0.016]
+            : handleOrientation === 'vertical'
+              ? [0.012, Math.min(0.14, flapH * 0.42), 0.018]
+              : [handleW, 0.012, 0.018];
+      const flapHandleY =
+        handlePosition === 'top'
+          ? -0.04
+          : handlePosition === 'middle'
+            ? -flapH / 2
+            : -flapH + 0.04;
 
       for (let i = 0; i < effectiveDoorCount; i++) {
         const slotTopY = doorStartY + doorAreaH - i * slotH;
@@ -371,8 +408,8 @@ export function buildCabinet3DGeometry(
           size: [flapW, flapH, doorT],
           hingeSide: 'top',
           openAxis: 'x',
-          handleOffset: [0, -flapH + 0.04, doorT / 2 + 0.011],
-          handleSize: [handleW, 0.012, 0.018],
+          handleOffset: [0, flapHandleY, doorT / 2 + 0.011],
+          handleSize: flapHandleSize,
           explodeDir: [0, (effectiveDoorCount - 1 - i) * 0.06, 0.36],
         });
       }
@@ -382,10 +419,31 @@ export function buildCabinet3DGeometry(
       const doorH = Math.max(0.12, doorAreaH - gap);
       const doorCenterY = doorStartY + doorAreaH / 2;
       const handleH = Math.min(0.16, doorH * 0.24);
-      const handleYOffset =
+      const handleBarW = Math.min(0.16, doorW * 0.45);
+      const isHoriz =
+        handleStyle === 'edge_profile' || handleOrientation === 'horizontal';
+      const doorHandleSize: Vec3 = isHandleless
+        ? [0, 0, 0]
+        : handleStyle === 'knob_round'
+          ? [0.022, 0.022, 0.022]
+          : handleStyle === 'edge_profile'
+            ? [Math.max(0.06, doorW - 0.014), 0.012, 0.016]
+            : isHoriz
+              ? [handleBarW, 0.012, 0.018]
+              : [0.012, handleH, 0.018];
+
+      const autoY =
         mod.zone === 'wall'
           ? -doorH / 2 + Math.min(0.11, doorH * 0.22)
           : doorH / 2 - Math.min(0.11, doorH * 0.22);
+      const handleYOffset =
+        handlePosition === 'top'
+          ? doorH / 2 - Math.min(0.09, doorH * 0.18)
+          : handlePosition === 'bottom'
+            ? -doorH / 2 + Math.min(0.09, doorH * 0.18)
+            : handlePosition === 'middle'
+              ? 0
+              : autoY;
 
       for (let i = 0; i < effectiveDoorCount; i++) {
         const hingeSide: 'left' | 'right' =
@@ -405,7 +463,12 @@ export function buildCabinet3DGeometry(
             ? doorCenterX - doorW / 2
             : doorCenterX + doorW / 2;
         const panelXOffset = hingeSide === 'left' ? doorW / 2 : -doorW / 2;
-        const handleInset = Math.min(0.04, doorW * 0.16);
+        const handleInset =
+          handleStyle === 'edge_profile'
+            ? doorW / 2
+            : isHoriz
+              ? Math.min(doorW / 2, handleBarW / 2 + 0.028)
+              : Math.min(0.04, doorW * 0.16);
         const handleXOffset =
           hingeSide === 'left' ? doorW - handleInset : -(doorW - handleInset);
 
@@ -417,7 +480,7 @@ export function buildCabinet3DGeometry(
           hingeSide,
           openAxis: 'y',
           handleOffset: [handleXOffset, handleYOffset, doorT / 2 + 0.011],
-          handleSize: [0.012, handleH, 0.018],
+          handleSize: doorHandleSize,
           explodeDir: [hingeSide === 'left' ? -0.08 : 0.08, 0, 0.36],
         });
       }
@@ -602,42 +665,40 @@ export function getModuleWorldAABB(
   return getModuleWorldTransform(mod, wallWidthCm, sideWallWidthCm).aabbCm;
 }
 
-export function getRoomDoorWorldTransform(
-  door: RoomDoor,
+function getWallMountedOpeningTransform(
+  wall: PerimeterWallId,
+  xCm: number,
+  widthCm: number,
+  minY: number,
+  maxY: number,
+  clearanceD: number,
   wallWidthCm: number,
-  sideWallWidthCm = 220
+  sideWallWidthCm: number
 ): ModuleWorldTransform {
-  const w = door.widthCm;
-  const minY = 0;
-  const maxY = door.heightCm;
-  const clearanceD = door.swing.startsWith('in_')
-    ? Math.min(75, Math.max(62, Math.round(w * 0.8)))
-    : 62;
-
-  if (door.wall === 'B') {
+  if (wall === 'B') {
     return {
       wall: 'B',
-      posCm: [wallWidthCm, 0, door.xCm],
+      posCm: [wallWidthCm, 0, xCm],
       rotY: -Math.PI / 2,
       aabbCm: {
         minX: wallWidthCm - clearanceD,
         maxX: wallWidthCm,
         minY,
         maxY,
-        minZ: door.xCm,
-        maxZ: door.xCm + w,
+        minZ: xCm,
+        maxZ: xCm + widthCm,
       },
     };
   }
 
-  if (door.wall === 'C') {
+  if (wall === 'C') {
     return {
       wall: 'C',
-      posCm: [wallWidthCm - door.xCm, 0, sideWallWidthCm],
+      posCm: [wallWidthCm - xCm, 0, sideWallWidthCm],
       rotY: Math.PI,
       aabbCm: {
-        minX: wallWidthCm - door.xCm - w,
-        maxX: wallWidthCm - door.xCm,
+        minX: wallWidthCm - xCm - widthCm,
+        maxX: wallWidthCm - xCm,
         minY,
         maxY,
         minZ: sideWallWidthCm - clearanceD,
@@ -646,29 +707,29 @@ export function getRoomDoorWorldTransform(
     };
   }
 
-  if (door.wall === 'D') {
+  if (wall === 'D') {
     return {
       wall: 'D',
-      posCm: [0, 0, sideWallWidthCm - door.xCm],
+      posCm: [0, 0, sideWallWidthCm - xCm],
       rotY: Math.PI / 2,
       aabbCm: {
         minX: 0,
         maxX: clearanceD,
         minY,
         maxY,
-        minZ: sideWallWidthCm - door.xCm - w,
-        maxZ: sideWallWidthCm - door.xCm,
+        minZ: sideWallWidthCm - xCm - widthCm,
+        maxZ: sideWallWidthCm - xCm,
       },
     };
   }
 
   return {
     wall: 'A',
-    posCm: [door.xCm, 0, 0],
+    posCm: [xCm, 0, 0],
     rotY: 0,
     aabbCm: {
-      minX: door.xCm,
-      maxX: door.xCm + w,
+      minX: xCm,
+      maxX: xCm + widthCm,
       minY,
       maxY,
       minZ: 0,
@@ -677,12 +738,61 @@ export function getRoomDoorWorldTransform(
   };
 }
 
+export function getRoomDoorWorldTransform(
+  door: RoomDoor,
+  wallWidthCm: number,
+  sideWallWidthCm = 220
+): ModuleWorldTransform {
+  const clearanceD = door.swing.startsWith('in_')
+    ? Math.min(75, Math.max(62, Math.round(door.widthCm * 0.8)))
+    : 62;
+  return getWallMountedOpeningTransform(
+    door.wall,
+    door.xCm,
+    door.widthCm,
+    0,
+    door.heightCm,
+    clearanceD,
+    wallWidthCm,
+    sideWallWidthCm
+  );
+}
+
 export function getRoomDoorWorldAABB(
   door: RoomDoor,
   wallWidthCm: number,
   sideWallWidthCm = 220
 ): WorldAABB3D {
   return getRoomDoorWorldTransform(door, wallWidthCm, sideWallWidthCm).aabbCm;
+}
+
+export function getRoomWindowWorldTransform(
+  win: RoomWindow,
+  wallWidthCm: number,
+  sideWallWidthCm = 220
+): ModuleWorldTransform {
+  const tf = getWallMountedOpeningTransform(
+    win.wall,
+    win.xCm,
+    win.widthCm,
+    win.sillHeightCm,
+    win.sillHeightCm + win.heightCm,
+    42,
+    wallWidthCm,
+    sideWallWidthCm
+  );
+  return {
+    ...tf,
+    posCm: [tf.posCm[0], win.sillHeightCm, tf.posCm[2]],
+  };
+}
+
+export function getRoomWindowWorldAABB(
+  win: RoomWindow,
+  wallWidthCm: number,
+  sideWallWidthCm = 220
+): WorldAABB3D {
+  return getRoomWindowWorldTransform(win, wallWidthCm, sideWallWidthCm).aabbCm;
 }
 
 export function boxesOverlap3D(
@@ -706,7 +816,8 @@ export function hasModuleCollision3D(
   wallWidthCm: number,
   sideWallWidthCm = 220,
   ignoreIds: Set<string> | string[] = [],
-  roomDoors: RoomDoor[] = []
+  roomDoors: RoomDoor[] = [],
+  roomWindows: RoomWindow[] = []
 ): boolean {
   const ignore =
     ignoreIds instanceof Set ? ignoreIds : new Set<string>(ignoreIds);
@@ -725,6 +836,13 @@ export function hasModuleCollision3D(
       return true;
     }
   }
+  for (const win of roomWindows) {
+    if (ignore.has(win.id)) continue;
+    const winBox = getRoomWindowWorldAABB(win, wallWidthCm, sideWallWidthCm);
+    if (boxesOverlap3D(candBox, winBox)) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -734,7 +852,8 @@ export function hasDoorCollision3D(
   candidateDoor: RoomDoor,
   wallWidthCm: number,
   sideWallWidthCm = 220,
-  ignoreIds: Set<string> | string[] = []
+  ignoreIds: Set<string> | string[] = [],
+  roomWindows: RoomWindow[] = []
 ): boolean {
   const ignore =
     ignoreIds instanceof Set ? ignoreIds : new Set<string>(ignoreIds);
@@ -747,6 +866,53 @@ export function hasDoorCollision3D(
     if (other.id === candidateDoor.id || ignore.has(other.id)) continue;
     const otherBox = getRoomDoorWorldAABB(other, wallWidthCm, sideWallWidthCm);
     if (boxesOverlap3D(candBox, otherBox)) {
+      return true;
+    }
+  }
+  for (const win of roomWindows) {
+    if (ignore.has(win.id)) continue;
+    const winBox = getRoomWindowWorldAABB(win, wallWidthCm, sideWallWidthCm);
+    if (boxesOverlap3D(candBox, winBox)) {
+      return true;
+    }
+  }
+  for (const mod of modules) {
+    if (ignore.has(mod.id)) continue;
+    const modBox = getModuleWorldAABB(mod, wallWidthCm, sideWallWidthCm);
+    if (boxesOverlap3D(candBox, modBox)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasWindowCollision3D(
+  modules: CabinetModule[],
+  doors: RoomDoor[],
+  windows: RoomWindow[],
+  candidateWin: RoomWindow,
+  wallWidthCm: number,
+  sideWallWidthCm = 220,
+  ignoreIds: Set<string> | string[] = []
+): boolean {
+  const ignore =
+    ignoreIds instanceof Set ? ignoreIds : new Set<string>(ignoreIds);
+  const candBox = getRoomWindowWorldAABB(
+    candidateWin,
+    wallWidthCm,
+    sideWallWidthCm
+  );
+  for (const other of windows) {
+    if (other.id === candidateWin.id || ignore.has(other.id)) continue;
+    const otherBox = getRoomWindowWorldAABB(other, wallWidthCm, sideWallWidthCm);
+    if (boxesOverlap3D(candBox, otherBox)) {
+      return true;
+    }
+  }
+  for (const door of doors) {
+    if (ignore.has(door.id)) continue;
+    const doorBox = getRoomDoorWorldAABB(door, wallWidthCm, sideWallWidthCm);
+    if (boxesOverlap3D(candBox, doorBox)) {
       return true;
     }
   }
@@ -767,7 +933,8 @@ export function resolveCollisionFreeDoorX(
   wallWidthCm: number,
   sideWallWidthCm = 220,
   preferredXCm?: number,
-  snapThresholdCm = 5
+  snapThresholdCm = 5,
+  roomWindows: RoomWindow[] = []
 ): { xCm: number; snappedToCm: number | null } | null {
   const wallLimitCm = getWallLengthCm(
     candidateDoor.wall,
@@ -785,6 +952,9 @@ export function resolveCollisionFreeDoorX(
   );
   const sameWallDoors = doors.filter(
     (d) => d.id !== candidateDoor.id && d.wall === candidateDoor.wall
+  );
+  const sameWallWindows = roomWindows.filter(
+    (w) => w.wall === candidateDoor.wall
   );
 
   const snapCandidates: Array<{ x: number; guide: number }> = [
@@ -806,6 +976,10 @@ export function resolveCollisionFreeDoorX(
     snapCandidates.push({ x: d.xCm + d.widthCm, guide: d.xCm + d.widthCm });
     snapCandidates.push({ x: d.xCm - candidateDoor.widthCm, guide: d.xCm });
   }
+  for (const w of sameWallWindows) {
+    snapCandidates.push({ x: w.xCm + w.widthCm, guide: w.xCm + w.widthCm });
+    snapCandidates.push({ x: w.xCm - candidateDoor.widthCm, guide: w.xCm });
+  }
 
   let testX = clamped;
   let snappedGuide: number | null = null;
@@ -817,7 +991,15 @@ export function resolveCollisionFreeDoorX(
     if (dist <= snapThresholdCm && dist < bestSnapDist) {
       const probe = { ...candidateDoor, xCm: c.x };
       if (
-        !hasDoorCollision3D(modules, doors, probe, wallWidthCm, sideWallWidthCm)
+        !hasDoorCollision3D(
+          modules,
+          doors,
+          probe,
+          wallWidthCm,
+          sideWallWidthCm,
+          [],
+          roomWindows
+        )
       ) {
         bestSnapDist = dist;
         testX = c.x;
@@ -832,7 +1014,9 @@ export function resolveCollisionFreeDoorX(
       doors,
       { ...candidateDoor, xCm: testX },
       wallWidthCm,
-      sideWallWidthCm
+      sideWallWidthCm,
+      [],
+      roomWindows
     )
   ) {
     return { xCm: testX, snappedToCm: snappedGuide };
@@ -847,6 +1031,122 @@ export function resolveCollisionFreeDoorX(
           modules,
           doors,
           { ...candidateDoor, xCm: cx },
+          wallWidthCm,
+          sideWallWidthCm,
+          [],
+          roomWindows
+        )
+      ) {
+        return { xCm: cx, snappedToCm: null };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function resolveCollisionFreeWindowX(
+  modules: CabinetModule[],
+  doors: RoomDoor[],
+  windows: RoomWindow[],
+  candidateWin: RoomWindow,
+  wallWidthCm: number,
+  sideWallWidthCm = 220,
+  preferredXCm?: number,
+  snapThresholdCm = 5
+): { xCm: number; snappedToCm: number | null } | null {
+  const wallLimitCm = getWallLengthCm(
+    candidateWin.wall,
+    wallWidthCm,
+    sideWallWidthCm
+  );
+  const maxX = Math.max(0, wallLimitCm - candidateWin.widthCm);
+  if (candidateWin.widthCm > wallLimitCm + 0.1) return null;
+
+  const targetRawX = preferredXCm ?? candidateWin.xCm;
+  const clamped = clamp(Math.round(targetRawX), 0, maxX);
+
+  const sameWallMods = modules.filter(
+    (m) => getModuleWall(m) === candidateWin.wall
+  );
+  const sameWallDoors = doors.filter((d) => d.wall === candidateWin.wall);
+  const sameWallWindows = windows.filter(
+    (w) => w.id !== candidateWin.id && w.wall === candidateWin.wall
+  );
+
+  const snapCandidates: Array<{ x: number; guide: number }> = [
+    { x: 0, guide: 0 },
+    { x: maxX, guide: wallLimitCm },
+  ];
+  if (wallLimitCm >= candidateWin.widthCm + 60) {
+    snapCandidates.push({ x: 60, guide: 60 });
+    snapCandidates.push({
+      x: wallLimitCm - 60 - candidateWin.widthCm,
+      guide: wallLimitCm - 60,
+    });
+  }
+  for (const b of sameWallMods) {
+    snapCandidates.push({ x: b.xCm + b.widthCm, guide: b.xCm + b.widthCm });
+    snapCandidates.push({ x: b.xCm - candidateWin.widthCm, guide: b.xCm });
+  }
+  for (const d of sameWallDoors) {
+    snapCandidates.push({ x: d.xCm + d.widthCm, guide: d.xCm + d.widthCm });
+    snapCandidates.push({ x: d.xCm - candidateWin.widthCm, guide: d.xCm });
+  }
+  for (const w of sameWallWindows) {
+    snapCandidates.push({ x: w.xCm + w.widthCm, guide: w.xCm + w.widthCm });
+    snapCandidates.push({ x: w.xCm - candidateWin.widthCm, guide: w.xCm });
+  }
+
+  let testX = clamped;
+  let snappedGuide: number | null = null;
+  let bestSnapDist = snapThresholdCm + 1;
+
+  for (const c of snapCandidates) {
+    if (c.x < 0 || c.x > maxX) continue;
+    const dist = Math.abs(clamped - c.x);
+    if (dist <= snapThresholdCm && dist < bestSnapDist) {
+      const probe = { ...candidateWin, xCm: c.x };
+      if (
+        !hasWindowCollision3D(
+          modules,
+          doors,
+          windows,
+          probe,
+          wallWidthCm,
+          sideWallWidthCm
+        )
+      ) {
+        bestSnapDist = dist;
+        testX = c.x;
+        snappedGuide = c.guide;
+      }
+    }
+  }
+
+  if (
+    !hasWindowCollision3D(
+      modules,
+      doors,
+      windows,
+      { ...candidateWin, xCm: testX },
+      wallWidthCm,
+      sideWallWidthCm
+    )
+  ) {
+    return { xCm: testX, snappedToCm: snappedGuide };
+  }
+
+  const maxOffset = Math.ceil(maxX);
+  for (let offset = 1; offset <= maxOffset; offset++) {
+    for (const cx of [clamped - offset, clamped + offset]) {
+      if (cx < 0 || cx > maxX) continue;
+      if (
+        !hasWindowCollision3D(
+          modules,
+          doors,
+          windows,
+          { ...candidateWin, xCm: cx },
           wallWidthCm,
           sideWallWidthCm
         )
@@ -866,7 +1166,8 @@ export function resolveCollisionFreeX(
   sideWallWidthCm = 220,
   preferredXCm?: number,
   snapThresholdCm = 6,
-  roomDoors: RoomDoor[] = []
+  roomDoors: RoomDoor[] = [],
+  roomWindows: RoomWindow[] = []
 ): { xCm: number; snappedToCm: number | null } | null {
   const wall = getModuleWall(candidate);
   const wallLimitCm = getWallLengthCm(wall, wallWidthCm, sideWallWidthCm);
@@ -885,8 +1186,9 @@ export function resolveCollisionFreeX(
         candidate.zone === 'tall')
   );
   const sameWallDoors = roomDoors.filter((d) => d.wall === wall);
+  const sameWallWindows = roomWindows.filter((w) => w.wall === wall);
 
-  // Snap candidates: wall ends, corner depth clearances (~60cm), neighbor & door flush edges
+  // Snap candidates: wall ends, corner depth clearances (~60cm), neighbor, door & window flush edges
   const snapCandidates: Array<{ x: number; guide: number }> = [
     { x: 0, guide: 0 },
     { x: maxX, guide: wallLimitCm },
@@ -906,6 +1208,10 @@ export function resolveCollisionFreeX(
     snapCandidates.push({ x: d.xCm + d.widthCm, guide: d.xCm + d.widthCm });
     snapCandidates.push({ x: d.xCm - candidate.widthCm, guide: d.xCm });
   }
+  for (const w of sameWallWindows) {
+    snapCandidates.push({ x: w.xCm + w.widthCm, guide: w.xCm + w.widthCm });
+    snapCandidates.push({ x: w.xCm - candidate.widthCm, guide: w.xCm });
+  }
 
   let testX = clamped;
   let snappedGuide: number | null = null;
@@ -923,7 +1229,8 @@ export function resolveCollisionFreeX(
           wallWidthCm,
           sideWallWidthCm,
           [],
-          roomDoors
+          roomDoors,
+          roomWindows
         )
       ) {
         bestSnapDist = dist;
@@ -940,7 +1247,8 @@ export function resolveCollisionFreeX(
       wallWidthCm,
       sideWallWidthCm,
       [],
-      roomDoors
+      roomDoors,
+      roomWindows
     )
   ) {
     return { xCm: testX, snappedToCm: snappedGuide };
@@ -959,7 +1267,8 @@ export function resolveCollisionFreeX(
           wallWidthCm,
           sideWallWidthCm,
           [],
-          roomDoors
+          roomDoors,
+          roomWindows
         )
       ) {
         return { xCm: cx, snappedToCm: null };
@@ -977,7 +1286,8 @@ export function resolveCollisionFreeIslandPos(
   sideWallWidthCm = 220,
   preferredXCm?: number,
   preferredZCm?: number,
-  roomDoors: RoomDoor[] = []
+  roomDoors: RoomDoor[] = [],
+  roomWindows: RoomWindow[] = []
 ): { xCm: number; zCm: number } | null {
   const deg = candidate.islandRotationDeg ?? 0;
   const spanX = deg === 90 || deg === 270 ? candidate.depthCm : candidate.widthCm;
@@ -1008,7 +1318,8 @@ export function resolveCollisionFreeIslandPos(
       wallWidthCm,
       sideWallWidthCm,
       [],
-      roomDoors
+      roomDoors,
+      roomWindows
     );
 
   if (probe(baseX, baseZ)) {
@@ -1053,17 +1364,28 @@ export function snapModulesInZone(
   wallWidthCm: number,
   sideWallWidthCm = 220,
   roomShape: RoomShape = 'I',
-  roomDoors: RoomDoor[] = []
+  roomDoors: RoomDoor[] = [],
+  roomWindows: RoomWindow[] = []
 ): CabinetModule[] {
   const placed: CabinetModule[] = [];
   const wallsOrder = getActiveWalls(roomShape);
   const allowedSet = new Set(wallsOrder);
   const activeDoors = roomDoors.filter((d) => allowedSet.has(d.wall));
+  const activeWindows = roomWindows.filter((w) => allowedSet.has(w.wall));
+
+  // Keep locked modules pinned first so unlocked neighbors snap around them
+  for (const m of modules) {
+    if (m.locked && allowedSet.has(getModuleWall(m))) {
+      placed.push(m);
+    }
+  }
 
   const orderedWallIds: WallId[] = wallsOrder.filter((w) => w !== 'island');
   for (const wallId of orderedWallIds) {
     const limitCm = getWallLengthCm(wallId, wallWidthCm, sideWallWidthCm);
-    const wallMods = modules.filter((m) => getModuleWall(m) === wallId);
+    const wallMods = modules.filter(
+      (m) => !m.locked && getModuleWall(m) === wallId
+    );
     const floorAndTall = wallMods
       .filter((m) => m.zone !== 'wall')
       .sort((a, b) => a.xCm - b.xCm);
@@ -1083,7 +1405,8 @@ export function snapModulesInZone(
             wallWidthCm,
             sideWallWidthCm,
             [],
-            activeDoors
+            activeDoors,
+            activeWindows
           )
         ) {
           chosenX = x;
@@ -1099,7 +1422,8 @@ export function snapModulesInZone(
           sideWallWidthCm,
           m.xCm,
           0,
-          activeDoors
+          activeDoors,
+          activeWindows
         );
         chosenX = fallback ? fallback.xCm : Math.min(m.xCm, maxX);
       }
@@ -1118,7 +1442,8 @@ export function snapModulesInZone(
         sideWallWidthCm,
         m.xCm,
         m.zCm,
-        activeDoors
+        activeDoors,
+        activeWindows
       );
       placed.push(res ? { ...m, xCm: res.xCm, zCm: res.zCm } : m);
     } else {
@@ -1137,7 +1462,8 @@ export function updateModuleWithAutoSnap(
   wallWidthCm: number,
   autoSnap: boolean,
   sideWallWidthCm = 220,
-  roomDoors: RoomDoor[] = []
+  roomDoors: RoomDoor[] = [],
+  roomWindows: RoomWindow[] = []
 ): CabinetModule[] {
   const target = modules.find((m) => m.id === moduleId);
   if (!target) return modules;
@@ -1151,6 +1477,7 @@ export function updateModuleWithAutoSnap(
     if (m.id === moduleId) return updatedTarget;
     if (
       autoSnap &&
+      !m.locked &&
       deltaW !== 0 &&
       patch.xCm === undefined &&
       patch.wall === undefined &&
@@ -1180,7 +1507,8 @@ export function updateModuleWithAutoSnap(
       sideWallWidthCm,
       updatedTarget.xCm,
       updatedTarget.zCm,
-      roomDoors
+      roomDoors,
+      roomWindows
     );
     if (!res) {
       return modules;
@@ -1195,7 +1523,8 @@ export function updateModuleWithAutoSnap(
       wallWidthCm,
       sideWallWidthCm,
       [],
-      roomDoors
+      roomDoors,
+      roomWindows
     )
   ) {
     const res = resolveCollisionFreeX(
@@ -1205,7 +1534,8 @@ export function updateModuleWithAutoSnap(
       sideWallWidthCm,
       updatedTarget.xCm,
       0,
-      roomDoors
+      roomDoors,
+      roomWindows
     );
     if (!res) {
       return modules;
@@ -1224,10 +1554,11 @@ export function snapModuleToNeighbor(
   direction: 'left' | 'right',
   wallWidthCm: number,
   sideWallWidthCm = 220,
-  roomDoors: RoomDoor[] = []
+  roomDoors: RoomDoor[] = [],
+  roomWindows: RoomWindow[] = []
 ): CabinetModule[] {
   const target = modules.find((m) => m.id === moduleId);
-  if (!target) return modules;
+  if (!target || target.locked) return modules;
 
   const wall = getModuleWall(target);
   if (wall === 'island') return modules;
@@ -1240,6 +1571,12 @@ export function snapModuleToNeighbor(
       (sameRowAndWall(m, target) || m.zone === 'tall' || target.zone === 'tall')
   );
   const doorBlockers = roomDoors.filter((d) => d.wall === wall);
+  const windowBlockers = roomWindows.filter(
+    (w) =>
+      w.wall === wall &&
+      target.elevationCm + target.heightCm > w.sillHeightCm &&
+      target.elevationCm < w.sillHeightCm + w.heightCm
+  );
 
   let nextX = target.xCm;
   if (direction === 'left') {
@@ -1252,6 +1589,12 @@ export function snapModuleToNeighbor(
     }
     for (const d of doorBlockers) {
       const rightEdge = d.xCm + d.widthCm;
+      if (rightEdge <= target.xCm + 0.5 && rightEdge > bestLeftEdge) {
+        bestLeftEdge = rightEdge;
+      }
+    }
+    for (const w of windowBlockers) {
+      const rightEdge = w.xCm + w.widthCm;
       if (rightEdge <= target.xCm + 0.5 && rightEdge > bestLeftEdge) {
         bestLeftEdge = rightEdge;
       }
@@ -1270,6 +1613,11 @@ export function snapModuleToNeighbor(
         bestRightLimit = d.xCm;
       }
     }
+    for (const w of windowBlockers) {
+      if (w.xCm >= targetRight - 0.5 && w.xCm < bestRightLimit) {
+        bestRightLimit = w.xCm;
+      }
+    }
     nextX = Math.max(0, bestRightLimit - target.widthCm);
   }
 
@@ -1280,7 +1628,8 @@ export function snapModuleToNeighbor(
     sideWallWidthCm,
     nextX,
     0,
-    roomDoors
+    roomDoors,
+    roomWindows
   );
   if (!res) return modules;
   return modules.map((m) => (m.id === moduleId ? { ...m, xCm: res.xCm } : m));
@@ -1294,7 +1643,8 @@ export function computeDraggedModuleX(
   snapThresholdCm = 6,
   roomWidthCm?: number,
   sideWallWidthCm?: number,
-  roomDoors: RoomDoor[] = []
+  roomDoors: RoomDoor[] = [],
+  roomWindows: RoomWindow[] = []
 ): { xCm: number; snappedToCm: number | null } {
   const target = modules.find((m) => m.id === moduleId);
   if (!target) {
@@ -1318,7 +1668,8 @@ export function computeDraggedModuleX(
     effectiveSideW,
     rawXCm,
     snapThresholdCm,
-    roomDoors
+    roomDoors,
+    roomWindows
   );
   if (!res) {
     return { xCm: target.xCm, snappedToCm: null };
@@ -1333,22 +1684,25 @@ export interface FitRoomResult {
   wallHeightCm: number;
   modules: CabinetModule[];
   doors: RoomDoor[];
+  windows: RoomWindow[];
 }
 
 export function fitProjectToRoomBounds(params: {
   modules: CabinetModule[];
   doors: RoomDoor[];
+  windows?: RoomWindow[];
   roomShape: RoomShape;
   wallWidthCm: number;
   sideWallWidthCm: number;
   wallHeightCm: number;
 }): FitRoomResult {
+  const inputWindows = params.windows ?? [];
   const activeWalls = new Set(getActiveWalls(params.roomShape));
   const perimeterSet = new Set<PerimeterWallId>(
     [...activeWalls].filter((w): w is PerimeterWallId => w !== 'island')
   );
 
-  // Enforce ceiling clearance above tallest active module or door
+  // Enforce ceiling clearance above tallest active module, door, or window
   let minRequiredHeight = 180;
   for (const m of params.modules) {
     if (!activeWalls.has(getModuleWall(m))) continue;
@@ -1358,17 +1712,32 @@ export function fitProjectToRoomBounds(params: {
     if (!perimeterSet.has(d.wall)) continue;
     minRequiredHeight = Math.max(minRequiredHeight, d.heightCm);
   }
+  for (const w of inputWindows) {
+    if (!perimeterSet.has(w.wall)) continue;
+    minRequiredHeight = Math.max(minRequiredHeight, w.sillHeightCm + w.heightCm);
+  }
   const wallHeightCm = Math.max(params.wallHeightCm, minRequiredHeight);
 
   const placedDoors: RoomDoor[] = [];
+  const placedWindows: RoomWindow[] = [];
   const placedMods: CabinetModule[] = [];
   const { wallWidthCm, sideWallWidthCm } = params;
 
-  // Keep existing items untouched first if already valid in the resized room
   const activeMods = params.modules.filter((m) =>
     activeWalls.has(getModuleWall(m))
   );
   const activeDoors = params.doors.filter((d) => perimeterSet.has(d.wall));
+  const activeWindows = inputWindows.filter((w) => perimeterSet.has(w.wall));
+
+  const fail = (): FitRoomResult => ({
+    ok: false,
+    wallWidthCm,
+    sideWallWidthCm,
+    wallHeightCm,
+    modules: params.modules,
+    doors: params.doors,
+    windows: inputWindows,
+  });
 
   // Place perimeter doors first, shifting inward cleanly if wall shrunk
   for (const d of activeDoors) {
@@ -1381,22 +1750,32 @@ export function fitProjectToRoomBounds(params: {
       wallWidthCm,
       sideWallWidthCm,
       clampedX,
-      0
+      0,
+      placedWindows
     );
-    if (!res) {
-      return {
-        ok: false,
-        wallWidthCm,
-        sideWallWidthCm,
-        wallHeightCm,
-        modules: params.modules,
-        doors: params.doors,
-      };
-    }
+    if (!res) return fail();
     placedDoors.push({ ...d, xCm: res.xCm });
   }
 
-  // Place perimeter modules cleanly, checking 3D collision against placed doors & placed modules
+  // Place perimeter windows
+  for (const w of activeWindows) {
+    const limit = getWallLengthCm(w.wall, wallWidthCm, sideWallWidthCm);
+    const clampedX = Math.max(0, Math.min(limit - w.widthCm, w.xCm));
+    const res = resolveCollisionFreeWindowX(
+      [],
+      placedDoors,
+      placedWindows,
+      w,
+      wallWidthCm,
+      sideWallWidthCm,
+      clampedX,
+      0
+    );
+    if (!res) return fail();
+    placedWindows.push({ ...w, xCm: res.xCm });
+  }
+
+  // Place perimeter modules cleanly, checking 3D collision against doors, windows & modules
   const perimeterMods = activeMods
     .filter((m) => getModuleWall(m) !== 'island')
     .sort((a, b) => a.xCm - b.xCm);
@@ -1411,22 +1790,14 @@ export function fitProjectToRoomBounds(params: {
       sideWallWidthCm,
       clampedX,
       0,
-      placedDoors
+      placedDoors,
+      placedWindows
     );
-    if (!res) {
-      return {
-        ok: false,
-        wallWidthCm,
-        sideWallWidthCm,
-        wallHeightCm,
-        modules: params.modules,
-        doors: params.doors,
-      };
-    }
+    if (!res) return fail();
     placedMods.push({ ...m, xCm: res.xCm });
   }
 
-  // Place islands inside the resized room without colliding with perimeter modules or doors
+  // Place islands inside the resized room without colliding with perimeter items
   for (const m of activeMods.filter((x) => getModuleWall(x) === 'island')) {
     const res = resolveCollisionFreeIslandPos(
       placedMods,
@@ -1435,23 +1806,16 @@ export function fitProjectToRoomBounds(params: {
       sideWallWidthCm,
       m.xCm,
       m.zCm,
-      placedDoors
+      placedDoors,
+      placedWindows
     );
-    if (!res) {
-      return {
-        ok: false,
-        wallWidthCm,
-        sideWallWidthCm,
-        wallHeightCm,
-        modules: params.modules,
-        doors: params.doors,
-      };
-    }
+    if (!res) return fail();
     placedMods.push({ ...m, xCm: res.xCm, zCm: res.zCm });
   }
 
   const modById = new Map(placedMods.map((m) => [m.id, m]));
   const doorById = new Map(placedDoors.map((d) => [d.id, d]));
+  const winById = new Map(placedWindows.map((w) => [w.id, w]));
 
   return {
     ok: true,
@@ -1460,5 +1824,6 @@ export function fitProjectToRoomBounds(params: {
     wallHeightCm,
     modules: params.modules.map((m) => modById.get(m.id) ?? m),
     doors: params.doors.map((d) => doorById.get(d.id) ?? d),
+    windows: inputWindows.map((w) => winById.get(w.id) ?? w),
   };
 }

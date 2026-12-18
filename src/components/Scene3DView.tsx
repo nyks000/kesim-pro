@@ -24,6 +24,7 @@ import {
   CABINET_COLORS,
   CATEGORY_MAP,
   COUNTERTOP_COLORS,
+  HANDLE_COLORS,
   ROOM_DOOR_COLORS,
   WALL_COLOR_PRESETS,
 } from '../data/presets';
@@ -33,12 +34,14 @@ import {
   getModuleWall,
   getModuleWorldTransform,
   getRoomDoorWorldTransform,
+  getRoomWindowWorldTransform,
   type CabinetBoxPart,
   type DoorPart3D,
   type DrawerPart3D,
   type OvenNiche3D,
 } from '../engine/cabinet3d';
 import type {
+  BacksplashStyle,
   CabinetModule,
   FloorStyle,
   PerimeterWallId,
@@ -46,9 +49,22 @@ import type {
   ProjectSettings,
   RoomDoor,
   RoomShape,
+  RoomWindow,
   WallId,
+  WallStyle,
 } from '../types/furniture';
 import { ElevationView } from './ElevationView';
+import {
+  createBacksplashTexture,
+  createDimensionLabelTexture,
+  createFloorTexture,
+  createWallTexture,
+  createWindowSkyTexture,
+  createWoodGrainTexture,
+} from './roomTextures';
+
+export type LightingMode = 'workshop' | 'showroom';
+export type CameraPreset = 'angle' | 'front' | 'corner' | 'top';
 
 interface Scene3DViewProps {
   project: Project;
@@ -66,6 +82,13 @@ interface Scene3DViewProps {
     rawXCm: number,
     wall?: PerimeterWallId
   ) => number | null;
+  selectedWindowId?: string | null;
+  onSelectWindow?: (id: string) => void;
+  onMoveWindow?: (
+    winId: string,
+    rawXCm: number,
+    wall?: PerimeterWallId
+  ) => number | null;
   openRatio?: number;
   onChangeOpenRatio?: (ratio: number) => void;
   explodeRatio?: number;
@@ -73,18 +96,27 @@ interface Scene3DViewProps {
   onSnapAll: () => void;
   onUpdateSettings?: (patch: Partial<ProjectSettings>) => void;
   fullHeight?: boolean;
+  hideToolbar?: boolean;
+  presentationMode?: boolean;
+  showDimensions3D?: boolean;
+  surfaceMode?: '3d' | '2d';
+  onChangeSurfaceMode?: (mode: '3d' | '2d') => void;
+  lightingMode?: LightingMode;
+  onChangeLightingMode?: (mode: LightingMode) => void;
+  cameraPreset?: CameraPreset;
+  presetSeq?: number;
+  onRegisterCapture?: (fn: (() => string | null) | null) => void;
 }
 
-type LightingMode = 'workshop' | 'showroom';
-type CameraPreset = 'angle' | 'front' | 'corner' | 'top';
-
 interface DragSession {
-  kind: 'module' | 'door';
+  kind: 'module' | 'door' | 'window';
   targetId: string;
   wall: WallId;
+  startWall: WallId;
   widthCm: number;
   depthM: number;
   midY: number;
+  isTouch: boolean;
   startClientX: number;
   startClientY: number;
   startXCm: number;
@@ -92,6 +124,9 @@ interface DragSession {
   startHitCoord: number;
   startRoomZ: number;
   hasDragged: boolean;
+  lockedTapOnly?: boolean;
+  savedCamPos: THREE.Vector3 | null;
+  savedTarget: THREE.Vector3 | null;
 }
 
 class WebGLErrorBoundary extends Component<
@@ -108,157 +143,6 @@ class WebGLErrorBoundary extends Component<
   }
 }
 
-function createWorkshopTileTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#151412';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = '#25231F';
-  ctx.lineWidth = 2;
-  for (let i = 0; i <= 256; i += 64) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 256);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(256, i);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(8, 8);
-  tex.anisotropy = 4;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createParquetTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#9C7852';
-  ctx.fillRect(0, 0, 512, 512);
-
-  const plankH = 64;
-  const plankW = 256;
-  const tones = ['#A37F58', '#96724C', '#AD8961', '#8D6945', '#9F7A54'];
-
-  for (let row = 0; row < 512 / plankH; row++) {
-    const offset = (row % 2) * (plankW / 2);
-    for (let col = -1; col < 3; col++) {
-      const x = col * plankW + offset;
-      const y = row * plankH;
-      ctx.fillStyle = tones[(row * 3 + col + 4) % tones.length];
-      ctx.fillRect(x, y, plankW - 2, plankH - 2);
-      ctx.strokeStyle = 'rgba(40, 25, 12, 0.14)';
-      ctx.lineWidth = 1;
-      for (let g = 8; g < plankH; g += 10) {
-        ctx.beginPath();
-        ctx.moveTo(x + 4, y + g);
-        ctx.lineTo(x + plankW - 6, y + g + ((row + col) % 2 === 0 ? 2 : -2));
-        ctx.stroke();
-      }
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 4);
-  tex.anisotropy = 4;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createLightMarbleTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#DCD8D0';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = 'rgba(130, 122, 110, 0.22)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 6; i++) {
-    ctx.beginPath();
-    ctx.moveTo(0, i * 95 + 10);
-    ctx.bezierCurveTo(160, i * 80 + 45, 340, i * 100 - 15, 512, i * 90 + 30);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(110, 104, 96, 0.25)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i <= 512; i += 128) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 512);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(512, i);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 4);
-  tex.anisotropy = 4;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createConcreteTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#4A4946';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 8) {
-    for (let x = 0; x < 256; x += 8) {
-      const tone = 68 + ((x * 13 + y * 29) % 16);
-      ctx.fillStyle = `rgb(${tone}, ${tone - 1}, ${tone - 3})`;
-      ctx.fillRect(x, y, 8, 8);
-    }
-  }
-  ctx.strokeStyle = 'rgba(28, 27, 25, 0.35)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 6);
-  tex.anisotropy = 4;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createWoodGrainTexture(baseHex: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = 'rgba(25, 16, 8, 0.12)';
-  ctx.lineWidth = 1.5;
-  for (let x = 4; x < 256; x += 9) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.bezierCurveTo(x + 3, 85, x - 3, 170, x, 256);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 export function Scene3DView({
   project,
   selectedModuleId,
@@ -267,6 +151,9 @@ export function Scene3DView({
   selectedDoorId = null,
   onSelectDoor,
   onMoveDoor,
+  selectedWindowId = null,
+  onSelectWindow,
+  onMoveWindow,
   openRatio: controlledOpenRatio,
   onChangeOpenRatio,
   explodeRatio: controlledExplodeRatio,
@@ -274,19 +161,36 @@ export function Scene3DView({
   onSnapAll,
   onUpdateSettings,
   fullHeight = false,
+  hideToolbar = false,
+  presentationMode = false,
+  showDimensions3D,
+  surfaceMode: controlledSurfaceMode,
+  onChangeSurfaceMode,
+  lightingMode: controlledLightingMode,
+  onChangeLightingMode,
+  cameraPreset: controlledCameraPreset,
+  presetSeq: controlledPresetSeq,
+  onRegisterCapture,
 }: Scene3DViewProps) {
-  const [surfaceMode, setSurfaceMode] = useState<'3d' | '2d'>('3d');
-  const [lightingMode, setLightingMode] = useState<LightingMode>('workshop');
+  const [internalSurfaceMode, setInternalSurfaceMode] = useState<'3d' | '2d'>('3d');
+  const [internalLightingMode, setInternalLightingMode] =
+    useState<LightingMode>('workshop');
   const [internalOpenRatio, setInternalOpenRatio] = useState(0);
   const [internalExplodeRatio, setInternalExplodeRatio] = useState(0);
+  const surfaceMode = controlledSurfaceMode ?? internalSurfaceMode;
+  const setSurfaceMode = onChangeSurfaceMode ?? setInternalSurfaceMode;
+  const lightingMode = controlledLightingMode ?? internalLightingMode;
+  const setLightingMode = onChangeLightingMode ?? setInternalLightingMode;
   const openRatio = controlledOpenRatio ?? internalOpenRatio;
   const setOpenRatio = onChangeOpenRatio ?? setInternalOpenRatio;
   const explodeRatio = controlledExplodeRatio ?? internalExplodeRatio;
   const setExplodeRatio = onChangeExplodeRatio ?? setInternalExplodeRatio;
-  const [cameraPreset, setCameraPreset] = useState<CameraPreset>(
+  const [internalCameraPreset, setInternalCameraPreset] = useState<CameraPreset>(
     project.roomShape === 'L' || project.roomShape === 'O' ? 'corner' : 'angle'
   );
-  const [presetSeq, setPresetSeq] = useState(0);
+  const [internalPresetSeq, setInternalPresetSeq] = useState(0);
+  const cameraPreset = controlledCameraPreset ?? internalCameraPreset;
+  const presetSeq = controlledPresetSeq ?? internalPresetSeq;
   const [dragInfo, setDragInfo] = useState<{
     xCm: number;
     wall?: WallId;
@@ -294,20 +198,23 @@ export function Scene3DView({
   } | null>(null);
 
   useEffect(() => {
-    setCameraPreset(
+    setInternalCameraPreset(
       project.roomShape === 'L' || project.roomShape === 'O' ? 'corner' : 'angle'
     );
-    setPresetSeq((n) => n + 1);
+    setInternalPresetSeq((n) => n + 1);
   }, [project.id, project.roomShape]);
 
   const triggerPreset = (preset: CameraPreset) => {
-    setCameraPreset(preset);
-    setPresetSeq((n) => n + 1);
+    setInternalCameraPreset(preset);
+    setInternalPresetSeq((n) => n + 1);
   };
+
+  const effectiveShowDims =
+    showDimensions3D ?? project.settings.showDimensions3D ?? false;
 
   if (surfaceMode === '2d') {
     return (
-      <div className="flex h-full flex-col gap-2">
+      <div className="flex h-full flex-col gap-2 overflow-y-auto p-2 bg-[#0C0C0B]">
         <div className="flex items-center justify-between border border-[#252320] bg-[#141312] px-3 py-1.5 rounded-md">
           <span className="font-mono text-[11px] font-semibold text-[#9C968C]">
             2D TEKNİK CEPHE
@@ -338,6 +245,8 @@ export function Scene3DView({
             onSelectModule={onSelectModule}
             selectedDoorId={selectedDoorId}
             onSelectDoor={onSelectDoor}
+            selectedWindowId={selectedWindowId}
+            onSelectWindow={onSelectWindow}
           />
         </div>
       </div>
@@ -346,195 +255,189 @@ export function Scene3DView({
 
   return (
     <div
-      className={`flex flex-col border border-[#252320] bg-[#141312] rounded-md overflow-hidden ${
-        fullHeight ? 'h-full' : ''
-      }`}
+      className={`flex flex-col bg-[#0B0B0A] overflow-hidden ${
+        hideToolbar ? 'h-full w-full' : 'border border-[#252320] bg-[#141312] rounded-md'
+      } ${fullHeight ? 'h-full' : ''}`}
     >
-      {/* Top CAD Viewport Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#252320] bg-[#161513] px-2.5 py-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-0.5 border border-[#2A2723] bg-[#0D0D0C] p-0.5 rounded">
-            {(
-              [
-                ['angle', '3D'],
-                ['front', 'Ön'],
-                ['corner', 'Köşe'],
-                ['top', 'Üst'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => triggerPreset(key)}
-                className={`rounded-xs px-2 py-0.5 text-[10px] font-semibold transition ${
-                  cameraPreset === key
-                    ? 'bg-[#D4A359] text-[#111110]'
-                    : 'text-[#B5AFA4] hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() =>
-              setLightingMode((m) =>
-                m === 'workshop' ? 'showroom' : 'workshop'
-              )
-            }
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-semibold transition ${
-              lightingMode === 'showroom'
-                ? 'border-[#D4A359] bg-[#D4A359] text-[#111110]'
-                : 'border-[#2A2723] bg-[#0D0D0C] text-[#F3F1EC]'
-            }`}
-          >
-            {lightingMode === 'showroom' ? (
-              <Sun className="h-3 w-3" />
-            ) : (
-              <Sparkles className="h-3 w-3 text-[#D4A359]" />
-            )}
-            {lightingMode === 'showroom' ? 'Sunum Işığı' : 'Atölye Modu'}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {onUpdateSettings && (
-            <div className="flex items-center gap-1 border border-[#2A2723] bg-[#0D0D0C] px-1.5 py-0.5 rounded">
-              <span className="hidden sm:inline text-[9px] text-[#8C867C] mr-0.5">
-                Duvar
-              </span>
-              {WALL_COLOR_PRESETS.slice(0, 3).map((preset) => (
+      {/* Top CAD Viewport Toolbar (hidden in fullscreen chromeless studio mode) */}
+      {!hideToolbar && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#252320] bg-[#161513] px-2.5 py-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-0.5 border border-[#2A2723] bg-[#0D0D0C] p-0.5 rounded">
+              {(
+                [
+                  ['angle', '3D'],
+                  ['front', 'Ön'],
+                  ['corner', 'Köşe'],
+                  ['top', 'Üst'],
+                ] as const
+              ).map(([key, label]) => (
                 <button
-                  key={preset.hex}
+                  key={key}
                   type="button"
-                  title={`Duvar: ${preset.label}`}
-                  onClick={() => onUpdateSettings({ wallColor: preset.hex })}
-                  className={`h-3.5 w-3.5 rounded-full border transition ${
-                    project.settings.wallColor?.toLowerCase() ===
-                    preset.hex.toLowerCase()
-                      ? 'border-[#D4A359] scale-110'
-                      : 'border-[#45413B]'
+                  onClick={() => triggerPreset(key)}
+                  className={`rounded-xs px-2 py-0.5 text-[10px] font-semibold transition ${
+                    cameraPreset === key
+                      ? 'bg-[#D4A359] text-[#111110]'
+                      : 'text-[#B5AFA4] hover:text-white'
                   }`}
-                  style={{ backgroundColor: preset.hex }}
-                />
+                >
+                  {label}
+                </button>
               ))}
-              {WALL_COLOR_PRESETS.slice(3, 4).map((preset) => (
-                <button
-                  key={preset.hex}
-                  type="button"
-                  title={`Duvar: ${preset.label}`}
-                  onClick={() => onUpdateSettings({ wallColor: preset.hex })}
-                  className={`hidden sm:block h-3.5 w-3.5 rounded-full border transition ${
-                    project.settings.wallColor?.toLowerCase() ===
-                    preset.hex.toLowerCase()
-                      ? 'border-[#D4A359] scale-110'
-                      : 'border-[#45413B]'
-                  }`}
-                  style={{ backgroundColor: preset.hex }}
-                />
-              ))}
-              <input
-                type="color"
-                aria-label="Özel duvar rengi"
-                value={project.settings.wallColor || '#2A2723'}
-                onChange={(e) => onUpdateSettings({ wallColor: e.target.value })}
-                className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
-              />
             </div>
-          )}
-          <span className="hidden sm:inline font-mono text-[10px] text-[#D4A359] tabular-nums">
-            {project.roomShape === 'O'
-              ? `Oda:${project.wallWidthCm}×${project.sideWallWidthCm ?? 220}`
-              : project.roomShape === 'L'
-                ? `L:${project.wallWidthCm}×${project.sideWallWidthCm ?? 220}`
-                : `${project.wallWidthCm}×${project.wallHeightCm}`}{' '}
-            cm
-          </span>
-          <div className="inline-flex border border-[#2A2723] bg-[#0D0D0C] p-0.5 rounded text-[10px]">
+
             <button
               type="button"
-              onClick={() => setSurfaceMode('3d')}
-              className="inline-flex items-center gap-1 rounded-xs bg-[#D4A359] px-2 py-0.5 font-semibold text-[#111110]"
+              onClick={() =>
+                setLightingMode(
+                  lightingMode === 'workshop' ? 'showroom' : 'workshop'
+                )
+              }
+              className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-semibold transition ${
+                lightingMode === 'showroom'
+                  ? 'border-[#D4A359] bg-[#D4A359] text-[#111110]'
+                  : 'border-[#2A2723] bg-[#0D0D0C] text-[#F3F1EC]'
+              }`}
             >
-              <Box className="h-3 w-3" />
-              3D
-            </button>
-            <button
-              type="button"
-              onClick={() => setSurfaceMode('2d')}
-              className="inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-medium text-[#9C968C] hover:text-[#F3F1EC]"
-            >
-              <Layers className="h-3 w-3" />
-              2D
+              {lightingMode === 'showroom' ? (
+                <Sun className="h-3 w-3" />
+              ) : (
+                <Sparkles className="h-3 w-3 text-[#D4A359]" />
+              )}
+              {lightingMode === 'showroom' ? 'Sunum Işığı' : 'Atölye Modu'}
             </button>
           </div>
+
+          <div className="flex items-center gap-1.5">
+            {onUpdateSettings && (
+              <div className="flex items-center gap-1 border border-[#2A2723] bg-[#0D0D0C] px-1.5 py-0.5 rounded">
+                <span className="hidden sm:inline text-[9px] text-[#8C867C] mr-0.5">
+                  Duvar
+                </span>
+                {WALL_COLOR_PRESETS.slice(0, 3).map((preset) => (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    title={`Duvar: ${preset.label}`}
+                    onClick={() => onUpdateSettings({ wallColor: preset.hex })}
+                    className={`h-3.5 w-3.5 rounded-full border transition ${
+                      project.settings.wallColor?.toLowerCase() ===
+                      preset.hex.toLowerCase()
+                        ? 'border-[#D4A359] scale-110'
+                        : 'border-[#45413B]'
+                    }`}
+                    style={{ backgroundColor: preset.hex }}
+                  />
+                ))}
+                <input
+                  type="color"
+                  aria-label="Özel duvar rengi"
+                  value={project.settings.wallColor || '#2A2723'}
+                  onChange={(e) =>
+                    onUpdateSettings({ wallColor: e.target.value })
+                  }
+                  className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
+                />
+              </div>
+            )}
+            <div className="inline-flex border border-[#2A2723] bg-[#0D0D0C] p-0.5 rounded text-[10px]">
+              <button
+                type="button"
+                onClick={() => setSurfaceMode('3d')}
+                className="inline-flex items-center gap-1 rounded-xs bg-[#D4A359] px-2 py-0.5 font-semibold text-[#111110]"
+              >
+                <Box className="h-3 w-3" />
+                3D
+              </button>
+              <button
+                type="button"
+                onClick={() => setSurfaceMode('2d')}
+                className="inline-flex items-center gap-1 rounded-xs px-2 py-0.5 font-medium text-[#9C968C] hover:text-[#F3F1EC]"
+              >
+                <Layers className="h-3 w-3" />
+                2D
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 3D Canvas Stage */}
       <WebGLErrorBoundary
         fallback={
-            <ElevationView
-              project={project}
-              selectedModuleId={selectedModuleId}
-              onSelectModule={onSelectModule}
-              selectedDoorId={selectedDoorId}
-              onSelectDoor={onSelectDoor}
-            />
-          }
+          <ElevationView
+            project={project}
+            selectedModuleId={selectedModuleId}
+            onSelectModule={onSelectModule}
+            selectedDoorId={selectedDoorId}
+            onSelectDoor={onSelectDoor}
+            selectedWindowId={selectedWindowId}
+            onSelectWindow={onSelectWindow}
+          />
+        }
+      >
+        <div
+          className={`relative w-full overflow-hidden touch-none select-none bg-[#0B0B0A] ${
+            fullHeight
+              ? 'flex-1 min-h-0'
+              : 'h-[38dvh] min-h-[240px] max-h-[330px] sm:h-[360px]'
+          }`}
         >
-          <div
-            className={`relative w-full overflow-hidden touch-none select-none bg-[#0B0B0A] ${
-              fullHeight
-                ? 'flex-1 min-h-[300px]'
-                : 'h-[38dvh] min-h-[240px] max-h-[330px] sm:h-[360px]'
-            }`}
+          <Canvas
+            shadows
+            dpr={[1, 2]}
+            camera={{ position: [2.6, 2.0, 4.0], fov: 42, near: 0.15, far: 36 }}
+            gl={{
+              antialias: true,
+              preserveDrawingBuffer: true,
+              toneMapping: THREE.ACESFilmicToneMapping,
+            }}
           >
-            <Canvas
-              shadows
-              dpr={[1, 2]}
-              camera={{ position: [2.6, 2.0, 4.0], fov: 42, near: 0.15, far: 34 }}
-              gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
-            >
-              <KitchenSceneContent
-                project={project}
-                selectedModuleId={selectedModuleId}
-                onSelectModule={onSelectModule}
-                onMoveModule={onMoveModule}
-                selectedDoorId={selectedDoorId}
-                onSelectDoor={onSelectDoor}
-                onMoveDoor={onMoveDoor}
-                onDragFeedback={setDragInfo}
-                lightingMode={lightingMode}
-                openRatio={openRatio}
-                explodeRatio={explodeRatio}
-                cameraPreset={cameraPreset}
-                presetSeq={presetSeq}
-              />
-            </Canvas>
+            <KitchenSceneContent
+              project={project}
+              selectedModuleId={presentationMode ? null : selectedModuleId}
+              onSelectModule={onSelectModule}
+              onMoveModule={onMoveModule}
+              selectedDoorId={presentationMode ? null : selectedDoorId}
+              onSelectDoor={onSelectDoor}
+              onMoveDoor={onMoveDoor}
+              selectedWindowId={presentationMode ? null : selectedWindowId}
+              onSelectWindow={onSelectWindow}
+              onMoveWindow={onMoveWindow}
+              onDragFeedback={setDragInfo}
+              lightingMode={lightingMode}
+              openRatio={openRatio}
+              explodeRatio={explodeRatio}
+              cameraPreset={cameraPreset}
+              presetSeq={presetSeq}
+              presentationMode={presentationMode}
+              showDimensions3D={effectiveShowDims}
+              onRegisterCapture={onRegisterCapture}
+            />
+          </Canvas>
 
-            {dragInfo && (
-              <div className="pointer-events-none absolute left-2.5 bottom-2.5 rounded border border-[#D4A359]/60 bg-[#141312]/90 px-2 py-1 font-mono text-[10px] text-[#F3F1EC]">
-                {dragInfo.wall && (
-                  <span className="mr-1.5 text-[#B5AFA4]">
-                    {dragInfo.wall === 'island' ? 'ADA' : `Duvar ${dragInfo.wall}`} •
-                  </span>
-                )}
-                X: <strong className="text-[#D4A359]">{dragInfo.xCm} cm</strong>
-                {dragInfo.snapped && (
-                  <span className="ml-1.5 text-[#8EC882]">• YAPIŞTI</span>
-                )}
-              </div>
-            )}
-          </div>
+          {dragInfo && (
+            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-4 rounded border border-[#D4A359]/60 bg-[#141312]/90 px-2.5 py-1 font-mono text-[10px] text-[#F3F1EC] shadow-lg">
+              {dragInfo.wall && (
+                <span className="mr-1.5 text-[#B5AFA4]">
+                  {dragInfo.wall === 'island' ? 'ADA' : `Duvar ${dragInfo.wall}`} •
+                </span>
+              )}
+              X: <strong className="text-[#D4A359]">{dragInfo.xCm} cm</strong>
+              {dragInfo.snapped && (
+                <span className="ml-1.5 text-[#8EC882]">• YAPIŞTI</span>
+              )}
+            </div>
+          )}
+        </div>
 
-          {/* Bottom CAD Action Bar */}
+        {/* Bottom CAD Action Bar (hidden in fullscreen chromeless studio mode) */}
+        {!hideToolbar && (
           <div className="space-y-1.5 border-t border-[#252320] bg-[#161513] px-2.5 py-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="hidden sm:inline text-[10px] text-[#8C867C]">
-                Dolap/Kapı sürükle: Taşı • Boşluk: Döndür
+                Tek parmak: Dolap taşı • Çift parmak: Sahneyi büyüt/kaydır
               </span>
 
               <div className="flex flex-1 sm:flex-initial items-center justify-between sm:justify-end gap-1.5">
@@ -558,16 +461,6 @@ export function Scene3DView({
                   <DoorOpen className="h-3 w-3" />
                   {openRatio > 0.05 ? 'Kapat' : 'Kapak Aç'}
                 </button>
-                <input
-                  type="range"
-                  aria-label="Kapak açıklığı"
-                  min={0}
-                  max={100}
-                  value={Math.round(openRatio * 100)}
-                  onChange={(e) => setOpenRatio(Number(e.target.value) / 100)}
-                  className="hidden sm:block cad-slider w-14"
-                  title={`Kapak açıklığı: %${Math.round(openRatio * 100)}`}
-                />
                 <button
                   type="button"
                   onClick={() => setExplodeRatio(explodeRatio > 0.05 ? 0 : 1)}
@@ -580,51 +473,38 @@ export function Scene3DView({
                   <Expand className="h-3 w-3" />
                   {explodeRatio > 0.05 ? 'Topla' : 'Patlat'}
                 </button>
-                <input
-                  type="range"
-                  aria-label="Patlatma mesafesi"
-                  min={0}
-                  max={150}
-                  value={Math.round(explodeRatio * 100)}
-                  onChange={(e) => setExplodeRatio(Number(e.target.value) / 100)}
-                  className="hidden sm:block cad-slider w-14"
-                  title={`Patlatma: %${Math.round(explodeRatio * 100)}`}
-                />
               </div>
             </div>
-
-            {/* Mobile fine % sliders when doors/explode active */}
-            {(openRatio > 0.05 || explodeRatio > 0.05) && (
-              <div className="sm:hidden grid grid-cols-2 gap-2 pt-1 border-t border-[#23211E]">
-                <label className="flex items-center gap-1.5 text-[9px] text-[#9C968C]">
-                  <span className="shrink-0">Kapak %{Math.round(openRatio * 100)}</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round(openRatio * 100)}
-                    onChange={(e) => setOpenRatio(Number(e.target.value) / 100)}
-                    className="cad-slider flex-1"
-                  />
-                </label>
-                <label className="flex items-center gap-1.5 text-[9px] text-[#9C968C]">
-                  <span className="shrink-0">Patlat %{Math.round(explodeRatio * 100)}</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={150}
-                    value={Math.round(explodeRatio * 100)}
-                    onChange={(e) => setExplodeRatio(Number(e.target.value) / 100)}
-                    className="cad-slider flex-1"
-                  />
-                </label>
-              </div>
-            )}
           </div>
-        </WebGLErrorBoundary>
-      </div>
-    );
-  }
+        )}
+      </WebGLErrorBoundary>
+    </div>
+  );
+}
+
+function CaptureHelper({
+  onRegisterCapture,
+}: {
+  onRegisterCapture?: (fn: (() => string | null) | null) => void;
+}) {
+  const { gl, scene, camera } = useThree();
+
+  useEffect(() => {
+    if (!onRegisterCapture) return;
+    const capture = () => {
+      try {
+        gl.render(scene, camera);
+        return gl.domElement.toDataURL('image/png');
+      } catch {
+        return null;
+      }
+    };
+    onRegisterCapture(capture);
+    return () => onRegisterCapture(null);
+  }, [gl, scene, camera, onRegisterCapture]);
+
+  return null;
+}
 
 function KitchenSceneContent({
   project,
@@ -634,12 +514,18 @@ function KitchenSceneContent({
   selectedDoorId,
   onSelectDoor,
   onMoveDoor,
+  selectedWindowId,
+  onSelectWindow,
+  onMoveWindow,
   onDragFeedback,
   lightingMode,
   openRatio,
   explodeRatio,
   cameraPreset,
   presetSeq,
+  presentationMode,
+  showDimensions3D,
+  onRegisterCapture,
 }: {
   project: Project;
   selectedModuleId: string | null;
@@ -656,6 +542,13 @@ function KitchenSceneContent({
     rawXCm: number,
     wall?: PerimeterWallId
   ) => number | null;
+  selectedWindowId: string | null;
+  onSelectWindow?: (id: string) => void;
+  onMoveWindow?: (
+    winId: string,
+    rawXCm: number,
+    wall?: PerimeterWallId
+  ) => number | null;
   onDragFeedback: (
     info: { xCm: number; wall?: WallId; snapped: boolean } | null
   ) => void;
@@ -664,10 +557,15 @@ function KitchenSceneContent({
   explodeRatio: number;
   cameraPreset: CameraPreset;
   presetSeq: number;
+  presentationMode: boolean;
+  showDimensions3D: boolean;
+  onRegisterCapture?: (fn: (() => string | null) | null) => void;
 }) {
   const { camera, gl } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const dragRef = useRef<DragSession | null>(null);
+  const activePointersRef = useRef<Set<number>>(new Set());
+  const wasMultiTouchRef = useRef(false);
   const [snapGuide, setSnapGuide] = useState<{
     wall: WallId;
     cm: number;
@@ -687,10 +585,31 @@ function KitchenSceneContent({
   const isShowroom = lightingMode === 'showroom';
   const hasCountertop = CATEGORY_MAP[project.category].hasCountertop;
 
-  const workshopTex = useMemo(() => createWorkshopTileTexture(), []);
-  const parquetTex = useMemo(() => createParquetTexture(), []);
-  const marbleTex = useMemo(() => createLightMarbleTexture(), []);
-  const concreteTex = useMemo(() => createConcreteTexture(), []);
+  const floorStyle: FloorStyle =
+    project.settings.floorStyle ?? (isShowroom ? 'oak_parquet' : 'dark_tile');
+  const floorColorHex = project.settings.floorColor ?? '';
+  const wallStyle: WallStyle = project.settings.wallStyle ?? 'matte_paint';
+  const wallColorHex =
+    project.settings.wallColor || (isShowroom ? '#EDEAE3' : '#2A2723');
+  const countertopHex =
+    COUNTERTOP_COLORS[project.settings.countertopColor ?? 'anthracite']?.hex ??
+    '#2C2925';
+  const backsplashStyle: BacksplashStyle =
+    project.settings.backsplashStyle ?? 'match_countertop';
+
+  const activeFloorTex = useMemo(
+    () => createFloorTexture(floorStyle, floorColorHex),
+    [floorStyle, floorColorHex]
+  );
+  const activeWallTex = useMemo(
+    () => createWallTexture(wallStyle, wallColorHex),
+    [wallStyle, wallColorHex]
+  );
+  const backsplashTex = useMemo(
+    () => createBacksplashTexture(backsplashStyle, countertopHex),
+    [backsplashStyle, countertopHex]
+  );
+  const windowSkyTex = useMemo(() => createWindowSkyTexture(), []);
   const oakGrainTex = useMemo(
     () => createWoodGrainTexture(CABINET_COLORS.oak.fill),
     []
@@ -700,28 +619,17 @@ function KitchenSceneContent({
     []
   );
 
-  useEffect(() => {
-    return () => {
-      workshopTex.dispose();
-      parquetTex.dispose();
-      marbleTex.dispose();
-      concreteTex.dispose();
+  useEffect(() => () => activeFloorTex.dispose(), [activeFloorTex]);
+  useEffect(() => () => activeWallTex.dispose(), [activeWallTex]);
+  useEffect(() => () => backsplashTex.dispose(), [backsplashTex]);
+  useEffect(
+    () => () => {
+      windowSkyTex.dispose();
       oakGrainTex.dispose();
       walnutGrainTex.dispose();
-    };
-  }, [workshopTex, parquetTex, marbleTex, concreteTex, oakGrainTex, walnutGrainTex]);
-
-  const floorStyle: FloorStyle =
-    project.settings.floorStyle ?? (isShowroom ? 'oak_parquet' : 'dark_tile');
-  const activeFloorTex =
-    floorStyle === 'oak_parquet'
-      ? parquetTex
-      : floorStyle === 'light_marble'
-        ? marbleTex
-        : floorStyle === 'concrete'
-          ? concreteTex
-          : workshopTex;
-  const wallColorHex = project.settings.wallColor || (isShowroom ? '#DFD6C7' : '#2A2723');
+    },
+    [windowSkyTex, oakGrainTex, walnutGrainTex]
+  );
 
   const computeWallRayHit = useCallback(
     (
@@ -741,7 +649,6 @@ function KitchenSceneContent({
       raycaster.setFromCamera(ndc, camera);
       const hit = new THREE.Vector3();
 
-      // Always get horizontal room floor-plane projection for cross-wall & island drags
       const floorHit = new THREE.Vector3();
       const horizPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -midY);
       const hasHoriz = raycaster.ray.intersectPlane(horizPlane, floorHit) !== null;
@@ -799,7 +706,67 @@ function KitchenSceneContent({
     [camera, centerZ, gl, sideW, wallW]
   );
 
+  // Cancel any active item drag & restore initial item position when 2+ touches are detected
+  const cancelDragForMultiTouch = useCallback(() => {
+    const sess = dragRef.current;
+    if (sess) {
+      if (sess.hasDragged) {
+        if (sess.kind === 'door' && onMoveDoor) {
+          onMoveDoor(
+            sess.targetId,
+            sess.startXCm,
+            (sess.startWall === 'island' ? 'A' : sess.startWall) as PerimeterWallId
+          );
+        } else if (sess.kind === 'window' && onMoveWindow) {
+          onMoveWindow(
+            sess.targetId,
+            sess.startXCm,
+            (sess.startWall === 'island' ? 'A' : sess.startWall) as PerimeterWallId
+          );
+        } else if (sess.kind === 'module') {
+          onMoveModule(sess.targetId, sess.startXCm, {
+            wall: sess.startWall,
+            zCm: sess.startWall === 'island' ? sess.startZCm : undefined,
+            // revert accurately
+          });
+        }
+      }
+      dragRef.current = null;
+      setSnapGuide(null);
+      onDragFeedback(null);
+    }
+    if (controlsRef.current) {
+      controlsRef.current.enabled = true;
+    }
+  }, [onDragFeedback, onMoveDoor, onMoveModule, onMoveWindow]);
+
   useEffect(() => {
+    const dom = gl.domElement;
+
+    const onDomPointerDown = (ev: PointerEvent) => {
+      activePointersRef.current.add(ev.pointerId);
+      if (activePointersRef.current.size >= 2) {
+        wasMultiTouchRef.current = true;
+        cancelDragForMultiTouch();
+      } else if (activePointersRef.current.size === 1) {
+        wasMultiTouchRef.current = false;
+      }
+    };
+
+    const onDomTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        wasMultiTouchRef.current = true;
+        cancelDragForMultiTouch();
+      }
+    };
+
+    const onDomTouchEnd = (ev: TouchEvent) => {
+      if (ev.touches.length === 0) {
+        activePointersRef.current.clear();
+        wasMultiTouchRef.current = false;
+      }
+    };
+
     const wallDistanceAndX = (w: 'A' | 'B' | 'C' | 'D', rx: number, rz: number) => {
       if (w === 'A') return { dist: Math.abs(rz), xM: rx };
       if (w === 'B') return { dist: Math.abs(wallW - rx), xM: rz };
@@ -810,12 +777,32 @@ function KitchenSceneContent({
     const onPointerMove = (ev: PointerEvent) => {
       const sess = dragRef.current;
       if (!sess) return;
+      if (wasMultiTouchRef.current || activePointersRef.current.size >= 2) {
+        cancelDragForMultiTouch();
+        return;
+      }
       const distPx = Math.hypot(
         ev.clientX - sess.startClientX,
         ev.clientY - sess.startClientY
       );
-      if (!sess.hasDragged && distPx < 5) return;
-      sess.hasDragged = true;
+      const dragThreshold = sess.isTouch ? 8 : 5;
+      if (!sess.hasDragged && distPx < dragThreshold) return;
+      if (sess.lockedTapOnly) {
+        sess.hasDragged = true;
+        return;
+      }
+      if (!sess.hasDragged) {
+        sess.hasDragged = true;
+        // Lock OrbitControls once single-finger drag is confirmed and restore camera pose before tiny drift
+        if (controlsRef.current) {
+          controlsRef.current.enabled = false;
+          if (sess.savedCamPos && sess.savedTarget) {
+            camera.position.copy(sess.savedCamPos);
+            controlsRef.current.target.copy(sess.savedTarget);
+            controlsRef.current.update();
+          }
+        }
+      }
 
       const hit = computeWallRayHit(
         ev.clientX,
@@ -827,12 +814,26 @@ function KitchenSceneContent({
       if (!hit) return;
 
       if (sess.kind === 'door') {
-        const moveDoorFn = onMoveDoor;
-        if (!moveDoorFn) return;
+        if (!onMoveDoor) return;
         const deltaCm = (hit.coordM - sess.startHitCoord) * 100;
         const rawXCm = sess.startXCm + deltaCm;
         const curWall = sess.wall === 'island' ? 'A' : sess.wall;
-        const snappedTo = moveDoorFn(sess.targetId, rawXCm, curWall);
+        const snappedTo = onMoveDoor(sess.targetId, rawXCm, curWall);
+        setSnapGuide(snappedTo !== null ? { wall: curWall, cm: snappedTo } : null);
+        onDragFeedback({
+          xCm: Math.round(rawXCm),
+          wall: curWall,
+          snapped: snappedTo !== null,
+        });
+        return;
+      }
+
+      if (sess.kind === 'window') {
+        if (!onMoveWindow) return;
+        const deltaCm = (hit.coordM - sess.startHitCoord) * 100;
+        const rawXCm = sess.startXCm + deltaCm;
+        const curWall = sess.wall === 'island' ? 'A' : sess.wall;
+        const snappedTo = onMoveWindow(sess.targetId, rawXCm, curWall);
         setSnapGuide(snappedTo !== null ? { wall: curWall, cm: snappedTo } : null);
         onDragFeedback({
           xCm: Math.round(rawXCm),
@@ -920,45 +921,121 @@ function KitchenSceneContent({
       });
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (ev: PointerEvent) => {
+      activePointersRef.current.delete(ev.pointerId);
       const sess = dragRef.current;
-      if (!sess) return;
-      if (!sess.hasDragged) {
-        if (sess.kind === 'door') {
-          onSelectDoor?.(sess.targetId);
-        } else {
-          onSelectModule(sess.targetId);
+      if (sess) {
+        if (!sess.hasDragged && !wasMultiTouchRef.current) {
+          if (sess.kind === 'door') {
+            onSelectDoor?.(sess.targetId);
+          } else if (sess.kind === 'window') {
+            onSelectWindow?.(sess.targetId);
+          } else {
+            onSelectModule(sess.targetId);
+          }
         }
+        dragRef.current = null;
+        setSnapGuide(null);
+        onDragFeedback(null);
+        if (controlsRef.current) controlsRef.current.enabled = true;
       }
-      dragRef.current = null;
-      setSnapGuide(null);
-      onDragFeedback(null);
-      if (controlsRef.current) controlsRef.current.enabled = true;
+      if (activePointersRef.current.size === 0) {
+        wasMultiTouchRef.current = false;
+      }
     };
 
+    dom.addEventListener('pointerdown', onDomPointerDown, { capture: true });
+    dom.addEventListener('touchstart', onDomTouchStart, {
+      capture: true,
+      passive: true,
+    });
+    dom.addEventListener('touchend', onDomTouchEnd, {
+      capture: true,
+      passive: true,
+    });
+    dom.addEventListener('touchcancel', onDomTouchEnd, {
+      capture: true,
+      passive: true,
+    });
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     return () => {
+      dom.removeEventListener('pointerdown', onDomPointerDown, {
+        capture: true,
+      });
+      dom.removeEventListener('touchstart', onDomTouchStart, {
+        capture: true,
+      });
+      dom.removeEventListener('touchend', onDomTouchEnd, { capture: true });
+      dom.removeEventListener('touchcancel', onDomTouchEnd, {
+        capture: true,
+      });
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
   }, [
+    camera,
+    cancelDragForMultiTouch,
     computeWallRayHit,
+    gl.domElement,
     onDragFeedback,
     onMoveDoor,
     onMoveModule,
+    onMoveWindow,
     onSelectDoor,
     onSelectModule,
+    onSelectWindow,
     perimeterWalls,
     sideW,
     wallW,
   ]);
 
+  const canStartItemPointerDown = useCallback(
+    (e: ThreeEvent<PointerEvent>): boolean => {
+      if (presentationMode) return false;
+      if (wasMultiTouchRef.current || activePointersRef.current.size >= 2) {
+        return false;
+      }
+      if (e.nativeEvent.pointerType === 'mouse' && e.nativeEvent.button !== 0) {
+        return false;
+      }
+      return true;
+    },
+    [presentationMode]
+  );
+
   const handleModulePointerDown = useCallback(
     (mod: CabinetModule, e: ThreeEvent<PointerEvent>) => {
+      if (!canStartItemPointerDown(e)) return;
       e.stopPropagation();
+
+      if (mod.locked) {
+        dragRef.current = {
+          kind: 'module',
+          targetId: mod.id,
+          wall: getModuleWall(mod),
+          startWall: getModuleWall(mod),
+          widthCm: mod.widthCm,
+          depthM: mod.depthCm * 0.01,
+          midY: (mod.elevationCm + mod.heightCm * 0.5) * 0.01,
+          isTouch: e.nativeEvent.pointerType === 'touch',
+          startClientX: e.nativeEvent.clientX,
+          startClientY: e.nativeEvent.clientY,
+          startXCm: mod.xCm,
+          startZCm: mod.zCm ?? 0,
+          startHitCoord: 0,
+          startRoomZ: 0,
+          hasDragged: false,
+          lockedTapOnly: true,
+          savedCamPos: null,
+          savedTarget: null,
+        };
+        return;
+      }
+
+      const isTouch = e.nativeEvent.pointerType === 'touch';
       const wall = getModuleWall(mod);
       const depthM = mod.depthCm * 0.01;
       const midY = (mod.elevationCm + mod.heightCm * 0.5) * 0.01;
@@ -973,14 +1050,19 @@ function KitchenSceneContent({
         onSelectModule(mod.id);
         return;
       }
-      if (controlsRef.current) controlsRef.current.enabled = false;
+      // For mouse, lock OrbitControls immediately; for touch, keep OrbitControls active until 1-finger drag threshold passes so 2-finger pinch works seamlessly!
+      if (!isTouch && controlsRef.current) {
+        controlsRef.current.enabled = false;
+      }
       dragRef.current = {
         kind: 'module',
         targetId: mod.id,
         wall,
+        startWall: wall,
         widthCm: mod.widthCm,
         depthM,
         midY,
+        isTouch,
         startClientX: e.nativeEvent.clientX,
         startClientY: e.nativeEvent.clientY,
         startXCm: mod.xCm,
@@ -990,14 +1072,26 @@ function KitchenSceneContent({
         startHitCoord: wall === 'island' ? startHit.roomXM : startHit.coordM,
         startRoomZ: startHit.roomZM,
         hasDragged: false,
+        savedCamPos: camera.position.clone(),
+        savedTarget: controlsRef.current
+          ? controlsRef.current.target.clone()
+          : null,
       };
     },
-    [computeWallRayHit, onSelectModule, project.sideWallWidthCm]
+    [
+      camera,
+      canStartItemPointerDown,
+      computeWallRayHit,
+      onSelectModule,
+      project.sideWallWidthCm,
+    ]
   );
 
   const handleDoorPointerDown = useCallback(
     (door: RoomDoor, e: ThreeEvent<PointerEvent>) => {
+      if (!canStartItemPointerDown(e)) return;
       e.stopPropagation();
+      const isTouch = e.nativeEvent.pointerType === 'touch';
       const midY = (door.heightCm * 0.5) * 0.01;
       const startHit = computeWallRayHit(
         e.nativeEvent.clientX,
@@ -1010,14 +1104,16 @@ function KitchenSceneContent({
         onSelectDoor?.(door.id);
         return;
       }
-      if (controlsRef.current) controlsRef.current.enabled = false;
+      if (!isTouch && controlsRef.current) controlsRef.current.enabled = false;
       dragRef.current = {
         kind: 'door',
         targetId: door.id,
         wall: door.wall,
+        startWall: door.wall,
         widthCm: door.widthCm,
         depthM: 0.08,
         midY,
+        isTouch,
         startClientX: e.nativeEvent.clientX,
         startClientY: e.nativeEvent.clientY,
         startXCm: door.xCm,
@@ -1025,9 +1121,56 @@ function KitchenSceneContent({
         startHitCoord: startHit.coordM,
         startRoomZ: startHit.roomZM,
         hasDragged: false,
+        savedCamPos: camera.position.clone(),
+        savedTarget: controlsRef.current
+          ? controlsRef.current.target.clone()
+          : null,
       };
     },
-    [computeWallRayHit, onSelectDoor]
+    [camera, canStartItemPointerDown, computeWallRayHit, onSelectDoor]
+  );
+
+  const handleWindowPointerDown = useCallback(
+    (win: RoomWindow, e: ThreeEvent<PointerEvent>) => {
+      if (!canStartItemPointerDown(e)) return;
+      e.stopPropagation();
+      const isTouch = e.nativeEvent.pointerType === 'touch';
+      const midY = (win.sillHeightCm + win.heightCm * 0.5) * 0.01;
+      const startHit = computeWallRayHit(
+        e.nativeEvent.clientX,
+        e.nativeEvent.clientY,
+        win.wall,
+        0.08,
+        midY
+      );
+      if (!startHit) {
+        onSelectWindow?.(win.id);
+        return;
+      }
+      if (!isTouch && controlsRef.current) controlsRef.current.enabled = false;
+      dragRef.current = {
+        kind: 'window',
+        targetId: win.id,
+        wall: win.wall,
+        startWall: win.wall,
+        widthCm: win.widthCm,
+        depthM: 0.08,
+        midY,
+        isTouch,
+        startClientX: e.nativeEvent.clientX,
+        startClientY: e.nativeEvent.clientY,
+        startXCm: win.xCm,
+        startZCm: 0,
+        startHitCoord: startHit.coordM,
+        startRoomZ: startHit.roomZM,
+        hasDragged: false,
+        savedCamPos: camera.position.clone(),
+        savedTarget: controlsRef.current
+          ? controlsRef.current.target.clone()
+          : null,
+      };
+    },
+    [camera, canStartItemPointerDown, computeWallRayHit, onSelectWindow]
   );
 
   // Continuous countertop spans per perimeter wall
@@ -1117,9 +1260,11 @@ function KitchenSceneContent({
     return (project.doors ?? []).filter((d) => allowed.has(d.wall));
   }, [perimeterWalls, project.doors]);
 
-  const countertopHex =
-    COUNTERTOP_COLORS[project.settings.countertopColor ?? 'anthracite']?.hex ??
-    '#2C2925';
+  const visibleWindows = useMemo(() => {
+    const allowed = new Set<WallId>(perimeterWalls);
+    return (project.windows ?? []).filter((w) => allowed.has(w.wall));
+  }, [perimeterWalls, project.windows]);
+
   const showWallGrid = project.settings.showWallGrid ?? true;
   const showCrownMolding = project.settings.showCrownMolding ?? true;
   const showDoorSwingArc = project.settings.showDoorSwingArc ?? true;
@@ -1139,6 +1284,7 @@ function KitchenSceneContent({
 
   return (
     <>
+      <CaptureHelper onRegisterCapture={onRegisterCapture} />
       <color attach="background" args={[isShowroom ? '#1E1A16' : '#0B0B0A']} />
       <fog
         attach="fog"
@@ -1146,7 +1292,7 @@ function KitchenSceneContent({
       />
 
       {/* Lighting */}
-      <ambientLight intensity={isShowroom ? 0.62 : 0.7} />
+      <ambientLight intensity={isShowroom ? 0.62 : 0.72} />
       <directionalLight
         position={[3.4, 5.2, 4.8]}
         intensity={isShowroom ? 1.55 : 1.3}
@@ -1205,7 +1351,18 @@ function KitchenSceneContent({
           <boxGeometry args={[wallW, 0.036, sideW]} />
           <meshStandardMaterial
             map={activeFloorTex}
-            roughness={floorStyle === 'light_marble' ? 0.32 : floorStyle === 'oak_parquet' ? 0.52 : 0.85}
+            color="#ffffff"
+            roughness={
+              floorStyle === 'light_marble' || floorStyle === 'dark_marble'
+                ? 0.28
+                : floorStyle === 'ceramic_beige'
+                  ? 0.42
+                  : floorStyle.includes('parquet') ||
+                      floorStyle === 'herringbone_wood' ||
+                      floorStyle === 'rustic_pine'
+                    ? 0.52
+                    : 0.85
+            }
             metalness={0.05}
           />
         </mesh>
@@ -1242,7 +1399,8 @@ function KitchenSceneContent({
               sideW={sideW}
               centerZ={centerZ}
               enableCutaway={shape === 'O'}
-              wallColor={wallColorHex}
+              wallTex={activeWallTex}
+              wallStyle={wallStyle}
               isShowroom={isShowroom}
               showWallGrid={showWallGrid}
               showCrownMolding={showCrownMolding}
@@ -1268,6 +1426,23 @@ function KitchenSceneContent({
           />
         ))}
 
+        {/* Architectural Room Windows with sky view (3D interactive + cutaway synced) */}
+        {visibleWindows.map((win) => (
+          <RoomWindow3D
+            key={win.id}
+            win={win}
+            wallWidthCm={project.wallWidthCm}
+            sideWallWidthCm={project.sideWallWidthCm ?? 220}
+            wallW={wallW}
+            sideW={sideW}
+            centerZ={centerZ}
+            enableCutaway={shape === 'O'}
+            selected={win.id === selectedWindowId}
+            skyTex={windowSkyTex}
+            onPointerDown={(e) => handleWindowPointerDown(win, e)}
+          />
+        ))}
+
         {/* Countertops & Backsplash on each active perimeter wall */}
         {spansByWall.map(({ wall, spans }) => {
           const { pos, rot } = wallOrigin(wall);
@@ -1285,15 +1460,16 @@ function KitchenSceneContent({
                   metalness={0.14}
                 />
               </mesh>
-              {(isShowroom || showCountertopBacksplash) && showCountertopBacksplash && (
+              {showCountertopBacksplash && (
                 <mesh
                   position={[sp.x + sp.w / 2, sp.y + 0.31, 0.008]}
                   receiveShadow
                 >
                   <boxGeometry args={[sp.w, 0.54, 0.014]} />
                   <meshStandardMaterial
-                    color={isShowroom ? '#C89F73' : '#3A352E'}
-                    roughness={0.62}
+                    map={backsplashTex}
+                    color="#ffffff"
+                    roughness={backsplashStyle === 'white_marble' ? 0.3 : 0.62}
                   />
                 </mesh>
               )}
@@ -1503,6 +1679,7 @@ function KitchenSceneContent({
             selected={mod.id === selectedModuleId}
             openRatio={openRatio}
             explodeRatio={explodeRatio}
+            showDimensions3D={showDimensions3D}
             oakGrainTex={oakGrainTex}
             walnutGrainTex={walnutGrainTex}
             onPointerDown={(e) => handleModulePointerDown(mod, e)}
@@ -1523,7 +1700,8 @@ function RoomWallMesh({
   sideW,
   centerZ,
   enableCutaway,
-  wallColor,
+  wallTex,
+  wallStyle,
   isShowroom,
   showWallGrid,
   showCrownMolding,
@@ -1537,7 +1715,8 @@ function RoomWallMesh({
   sideW: number;
   centerZ: number;
   enableCutaway: boolean;
-  wallColor: string;
+  wallTex: THREE.CanvasTexture;
+  wallStyle: WallStyle;
   isShowroom: boolean;
   showWallGrid: boolean;
   showCrownMolding: boolean;
@@ -1559,6 +1738,15 @@ function RoomWallMesh({
     bodyRef.current.visible = !behind;
   });
 
+  const wallRoughness =
+    wallStyle === 'white_marble' ||
+    wallStyle === 'ceramic_tile' ||
+    wallStyle === 'subway_tile'
+      ? 0.42
+      : wallStyle === 'wood_slat'
+        ? 0.62
+        : 0.88;
+
   return (
     <group position={position} rotation={rotation}>
       {/* Always visible low plinth baseboard guide */}
@@ -1574,8 +1762,9 @@ function RoomWallMesh({
         <mesh position={[lengthM / 2, wallH / 2, -0.02]} receiveShadow>
           <boxGeometry args={[lengthM, wallH, 0.04]} />
           <meshStandardMaterial
-            color={wallColor}
-            roughness={isShowroom ? 0.86 : 0.9}
+            map={wallTex}
+            color="#ffffff"
+            roughness={wallRoughness}
           />
         </mesh>
         {showCrownMolding && (
@@ -1866,6 +2055,126 @@ function RoomDoor3D({
   );
 }
 
+function RoomWindow3D({
+  win,
+  wallWidthCm,
+  sideWallWidthCm,
+  wallW,
+  sideW,
+  centerZ,
+  enableCutaway,
+  selected,
+  skyTex,
+  onPointerDown,
+}: {
+  win: RoomWindow;
+  wallWidthCm: number;
+  sideWallWidthCm: number;
+  wallW: number;
+  sideW: number;
+  centerZ: number;
+  enableCutaway: boolean;
+  selected: boolean;
+  skyTex: THREE.CanvasTexture;
+  onPointerDown: (e: ThreeEvent<PointerEvent>) => void;
+}) {
+  const { camera } = useThree();
+  const bodyRef = useRef<THREE.Group>(null);
+  const tf = useMemo(
+    () => getRoomWindowWorldTransform(win, wallWidthCm, sideWallWidthCm),
+    [win, wallWidthCm, sideWallWidthCm]
+  );
+  const palette = ROOM_DOOR_COLORS[win.color] ?? ROOM_DOOR_COLORS.white;
+  const W = win.widthCm * 0.01;
+  const H = win.heightCm * 0.01;
+  const sillY = win.sillHeightCm * 0.01;
+  const frameT = 0.055;
+  const frameD = 0.07;
+
+  useFrame(() => {
+    if (!bodyRef.current) return;
+    if (!enableCutaway) {
+      bodyRef.current.visible = true;
+      return;
+    }
+    let behind = false;
+    if (win.wall === 'A') behind = camera.position.z < -centerZ + 0.12;
+    else if (win.wall === 'B') behind = camera.position.x > wallW / 2 - 0.12;
+    else if (win.wall === 'C')
+      behind = camera.position.z > sideW - centerZ - 0.12;
+    else if (win.wall === 'D') behind = camera.position.x < -wallW / 2 + 0.12;
+    bodyRef.current.visible = !behind;
+  });
+
+  return (
+    <group
+      position={[tf.posCm[0] * 0.01, sillY, tf.posCm[2] * 0.01]}
+      rotation={[0, tf.rotY, 0]}
+      onPointerDown={onPointerDown}
+    >
+      <group ref={bodyRef}>
+        {/* Sky backdrop glass plane */}
+        <mesh position={[W / 2, H / 2, 0.008]}>
+          <planeGeometry args={[Math.max(0.2, W - frameT * 2), Math.max(0.2, H - frameT * 2)]} />
+          <meshStandardMaterial
+            map={skyTex}
+            roughness={0.18}
+            metalness={0.05}
+            emissive="#4B7EB0"
+            emissiveIntensity={0.2}
+          />
+        </mesh>
+        {/* Subtle Glass Reflection Sheet */}
+        <mesh position={[W / 2, H / 2, 0.02]}>
+          <planeGeometry args={[Math.max(0.2, W - frameT * 2), Math.max(0.2, H - frameT * 2)]} />
+          <meshStandardMaterial
+            color="#DCEEFF"
+            transparent
+            opacity={0.18}
+            roughness={0.08}
+            metalness={0.35}
+          />
+        </mesh>
+        {/* Outer Frame: Bottom Sill, Top Header, Left & Right Jambs */}
+        <mesh position={[W / 2, frameT / 2, 0.028]} castShadow receiveShadow>
+          <boxGeometry args={[W + 0.05, 0.032, frameD + 0.045]} />
+          <meshStandardMaterial color={palette.frameHex} roughness={0.42} />
+        </mesh>
+        <mesh position={[W / 2, H - frameT / 2, 0.018]} castShadow receiveShadow>
+          <boxGeometry args={[W, frameT, frameD]} />
+          <meshStandardMaterial color={palette.leafHex} roughness={0.45} />
+        </mesh>
+        <mesh position={[frameT / 2, H / 2, 0.018]} castShadow receiveShadow>
+          <boxGeometry args={[frameT, H, frameD]} />
+          <meshStandardMaterial color={palette.leafHex} roughness={0.45} />
+        </mesh>
+        <mesh position={[W - frameT / 2, H / 2, 0.018]} castShadow receiveShadow>
+          <boxGeometry args={[frameT, H, frameD]} />
+          <meshStandardMaterial color={palette.leafHex} roughness={0.45} />
+        </mesh>
+        {/* Center Mullion when >= 95 cm wide */}
+        {W >= 0.95 && (
+          <mesh position={[W / 2, H / 2, 0.02]} castShadow>
+            <boxGeometry args={[0.04, H - frameT, frameD * 0.72]} />
+            <meshStandardMaterial color={palette.leafHex} roughness={0.45} />
+          </mesh>
+        )}
+        {selected && (
+          <mesh position={[W / 2, H / 2, 0.022]}>
+            <boxGeometry args={[W + 0.03, H + 0.03, frameD + 0.04]} />
+            <meshBasicMaterial
+              color="#D4A359"
+              wireframe
+              transparent
+              opacity={0.85}
+            />
+          </mesh>
+        )}
+      </group>
+    </group>
+  );
+}
+
 function SocketMarker({ x, y }: { x: number; y: number }) {
   return (
     <group position={[x, y, 0.005]}>
@@ -1972,6 +2281,30 @@ function CameraRig({
   );
 }
 
+function DimensionSprite3D({
+  wCm,
+  hCm,
+  pos,
+  selected,
+}: {
+  wCm: number;
+  hCm: number;
+  pos: [number, number, number];
+  selected: boolean;
+}) {
+  const tex = useMemo(
+    () => createDimensionLabelTexture(`${wCm}×${hCm}`, selected),
+    [wCm, hCm, selected]
+  );
+  useEffect(() => () => tex.dispose(), [tex]);
+
+  return (
+    <sprite position={pos} scale={[0.42, 0.11, 1]}>
+      <spriteMaterial map={tex} transparent depthTest={false} />
+    </sprite>
+  );
+}
+
 function Cabinet3DItem({
   mod,
   project,
@@ -1979,6 +2312,7 @@ function Cabinet3DItem({
   selected,
   openRatio,
   explodeRatio,
+  showDimensions3D,
   oakGrainTex,
   walnutGrainTex,
   onPointerDown,
@@ -1989,6 +2323,7 @@ function Cabinet3DItem({
   selected: boolean;
   openRatio: number;
   explodeRatio: number;
+  showDimensions3D: boolean;
   oakGrainTex: THREE.CanvasTexture;
   walnutGrainTex: THREE.CanvasTexture;
   onPointerDown: (e: ThreeEvent<PointerEvent>) => void;
@@ -2006,7 +2341,19 @@ function Cabinet3DItem({
       ),
     [mod, project.wallWidthCm, project.sideWallWidthCm]
   );
-  const palette = CABINET_COLORS[mod.color];
+  const palette = CABINET_COLORS[mod.color] ?? CABINET_COLORS.oak;
+  const carcassPalette =
+    CABINET_COLORS[
+      mod.carcassColor ?? project.settings.carcassColor ?? 'white'
+    ] ?? CABINET_COLORS.white;
+  const plinthPalette =
+    CABINET_COLORS[project.settings.plinthColor ?? 'anthracite'] ??
+    CABINET_COLORS.anthracite;
+  const resolvedHandleColor =
+    mod.handleColor && mod.handleColor !== 'auto'
+      ? HANDLE_COLORS[mod.handleColor].hex
+      : palette.handle;
+
   const frontTex =
     mod.color === 'oak'
       ? oakGrainTex
@@ -2044,6 +2391,8 @@ function Cabinet3DItem({
           geom={geom}
           boardT={Math.max(0.012, project.settings.boardThicknessMm * 0.001)}
           fill={palette.fill}
+          carcassColor={carcassPalette.fill}
+          plinthColor={plinthPalette.fill}
           grainTex={frontTex}
           explodeRatio={explodeRatio}
         />
@@ -2056,8 +2405,8 @@ function Cabinet3DItem({
             key={part.id}
             part={part}
             explodeRatio={explodeRatio}
-            carcassColor="#ECE8DF"
-            plinthColor="#1B1917"
+            carcassColor={carcassPalette.fill}
+            plinthColor={plinthPalette.fill}
           />
         ))}
 
@@ -2078,7 +2427,7 @@ function Cabinet3DItem({
           openRatio={openRatio}
           explodeRatio={explodeRatio}
           fill={palette.fill}
-          handleColor={palette.handle}
+          handleColor={resolvedHandleColor}
           grainTex={frontTex}
         />
       ))}
@@ -2092,10 +2441,24 @@ function Cabinet3DItem({
           openRatio={openRatio}
           explodeRatio={explodeRatio}
           fill={palette.fill}
-          handleColor={palette.handle}
+          handleColor={resolvedHandleColor}
           grainTex={frontTex}
         />
       ))}
+
+      {/* Optional 3D Dimension Label */}
+      {showDimensions3D && (
+        <DimensionSprite3D
+          wCm={mod.widthCm}
+          hCm={mod.heightCm}
+          pos={[
+            geom.widthM / 2,
+            geom.heightM + 0.09,
+            geom.depthM * 0.65,
+          ]}
+          selected={selected}
+        />
+      )}
 
       {/* Selection Highlight Wireframe */}
       {selected && (
@@ -2108,7 +2471,7 @@ function Cabinet3DItem({
             ]}
           />
           <meshBasicMaterial
-            color="#D4A359"
+            color={mod.locked ? '#8EC882' : '#D4A359'}
             wireframe
             transparent
             opacity={0.78}
@@ -2385,6 +2748,8 @@ function CurvedEndCabinet3D({
   geom,
   boardT,
   fill,
+  carcassColor,
+  plinthColor,
   grainTex,
   explodeRatio,
 }: {
@@ -2392,6 +2757,8 @@ function CurvedEndCabinet3D({
   geom: ReturnType<typeof buildCabinet3DGeometry>;
   boardT: number;
   fill: string;
+  carcassColor: string;
+  plinthColor: string;
   grainTex: THREE.CanvasTexture | null;
   explodeRatio: number;
 }) {
@@ -2422,11 +2789,11 @@ function CurvedEndCabinet3D({
       {/* Back / Left Side Panels */}
       <mesh position={[boardT / 2 - off, H / 2, D / 2]} castShadow receiveShadow>
         <boxGeometry args={[boardT, H, D]} />
-        <meshStandardMaterial color="#ECE8DF" roughness={0.72} />
+        <meshStandardMaterial color={carcassColor} roughness={0.72} />
       </mesh>
       <mesh position={[W / 2, H / 2, boardT / 2 - off]} castShadow receiveShadow>
         <boxGeometry args={[W, H, boardT]} />
-        <meshStandardMaterial color="#ECE8DF" roughness={0.72} />
+        <meshStandardMaterial color={carcassColor} roughness={0.72} />
       </mesh>
 
       {/* Bottom & Top Quarter-Circle Plates */}
@@ -2467,7 +2834,7 @@ function CurvedEndCabinet3D({
           castShadow
           receiveShadow
         >
-          <meshStandardMaterial color="#ECE8DF" roughness={0.72} />
+          <meshStandardMaterial color={carcassColor} roughness={0.72} />
         </mesh>
       ))}
 
@@ -2499,7 +2866,7 @@ function CurvedEndCabinet3D({
           rotation={[Math.PI / 2, 0, 0]}
           receiveShadow
         >
-          <meshStandardMaterial color="#1B1917" roughness={0.8} />
+          <meshStandardMaterial color={plinthColor} roughness={0.8} />
         </mesh>
       )}
     </group>
@@ -2625,14 +2992,16 @@ function AnimatedDoor({
           metalness={0.05}
         />
       </mesh>
-      <mesh position={door.handleOffset} castShadow>
-        <boxGeometry args={door.handleSize} />
-        <meshStandardMaterial
-          color={handleColor}
-          roughness={0.3}
-          metalness={0.65}
-        />
-      </mesh>
+      {door.handleSize[0] > 0.0005 && (
+        <mesh position={door.handleOffset} castShadow>
+          <boxGeometry args={door.handleSize} />
+          <meshStandardMaterial
+            color={handleColor}
+            roughness={0.3}
+            metalness={0.65}
+          />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -2687,14 +3056,16 @@ function AnimatedDrawer({
           metalness={0.05}
         />
       </mesh>
-      <mesh position={drawer.handleOffset} castShadow>
-        <boxGeometry args={drawer.handleSize} />
-        <meshStandardMaterial
-          color={handleColor}
-          roughness={0.3}
-          metalness={0.65}
-        />
-      </mesh>
+      {drawer.handleSize[0] > 0.0005 && (
+        <mesh position={drawer.handleOffset} castShadow>
+          <boxGeometry args={drawer.handleSize} />
+          <meshStandardMaterial
+            color={handleColor}
+            roughness={0.3}
+            metalness={0.65}
+          />
+        </mesh>
+      )}
       {drawer.boxParts.map((bp, i) => (
         <mesh key={i} position={bp.pos} castShadow receiveShadow>
           <boxGeometry args={bp.size} />

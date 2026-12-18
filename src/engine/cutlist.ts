@@ -130,7 +130,9 @@ export function generateCutlist(project: Project): CutlistResult {
         });
         const hingesPerDoor = H >= 1400 ? 4 : H >= 900 ? 3 : 2;
         hardware.hinges += hingesPerDoor;
-        hardware.handles += 1;
+        if (mod.handleStyle !== 'handleless') {
+          hardware.handles += 1;
+        }
       }
 
       if (mod.zone === 'floor' || mod.zone === 'tall') {
@@ -373,7 +375,9 @@ export function generateCutlist(project: Project): CutlistResult {
       });
 
       hardware.drawerSlides += mod.drawerCount;
-      hardware.handles += mod.drawerCount;
+      if (mod.handleStyle !== 'handleless') {
+        hardware.handles += mod.drawerCount;
+      }
     }
 
     // 6. Kapaklar
@@ -406,7 +410,9 @@ export function generateCutlist(project: Project): CutlistResult {
         });
         hardware.hinges += effectiveDoorCount * 2;
         hardware.pistons += effectiveDoorCount * 2;
-        hardware.handles += effectiveDoorCount;
+        if (mod.handleStyle !== 'handleless') {
+          hardware.handles += effectiveDoorCount;
+        }
       } else {
         const doorW = Math.max(
           100,
@@ -431,7 +437,9 @@ export function generateCutlist(project: Project): CutlistResult {
 
         const hingesPerDoor = doorH >= 1400 ? 4 : doorH >= 900 ? 3 : 2;
         hardware.hinges += effectiveDoorCount * hingesPerDoor;
-        hardware.handles += effectiveDoorCount;
+        if (mod.handleStyle !== 'handleless') {
+          hardware.handles += effectiveDoorCount;
+        }
       }
     }
 

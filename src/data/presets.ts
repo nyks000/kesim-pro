@@ -1,9 +1,15 @@
 import type {
+  BacksplashStyle,
   CabinetColor,
   CabinetModule,
   CategoryMeta,
   CountertopColor,
   FloorStyle,
+  HandleColorId,
+  HandleOrientation,
+  HandlePosition,
+  HandleStyle,
+  KapakCostMode,
   ModuleTemplate,
   PricingConfig,
   Project,
@@ -11,7 +17,9 @@ import type {
   ProjectSettings,
   RoomDoor,
   RoomDoorColor,
+  RoomWindow,
   WallId,
+  WallStyle,
 } from '../types/furniture';
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
@@ -25,8 +33,14 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   kerfMm: 4,
   trimMm: 10,
   grainLock: false,
-  wallColor: '#2A2723',
+  wallColor: '#EDEAE3',
+  wallStyle: 'matte_paint',
   floorStyle: 'oak_parquet',
+  floorColor: '',
+  carcassColor: 'white',
+  plinthColor: 'anthracite',
+  backsplashStyle: 'match_countertop',
+  showDimensions3D: false,
   showWallGrid: true,
   showCrownMolding: true,
   showDoorSwingArc: true,
@@ -34,20 +48,55 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   countertopColor: 'anthracite',
 };
 
+export const WALL_STYLE_LABELS: Record<WallStyle, string> = {
+  matte_paint: 'Düz Mat Boya',
+  ceramic_tile: 'Seramik Fayans',
+  subway_tile: 'Metro Fayans',
+  white_marble: 'Mermer Kaplama',
+  wood_slat: 'Ahşap Lambri',
+  travertine_stone: 'Doğal Taş',
+  micro_concrete: 'Mikro Beton',
+};
+
 export const WALL_COLOR_PRESETS: { label: string; hex: string }[] = [
-  { label: 'Antrasit', hex: '#2A2723' },
   { label: 'Kırık Beyaz', hex: '#EDEAE3' },
+  { label: 'Kum Beji', hex: '#D8CFC0' },
+  { label: 'Sıcak Krem', hex: '#F5EFE2' },
   { label: 'Taş Grisi', hex: '#B9B5AE' },
   { label: 'Adaçayı', hex: '#7D8E7A' },
   { label: 'Terracotta', hex: '#9A5B47' },
   { label: 'Gece Mavisi', hex: '#283848' },
+  { label: 'Antrasit', hex: '#2A2723' },
 ];
 
 export const FLOOR_STYLE_LABELS: Record<FloorStyle, string> = {
-  oak_parquet: 'Meşe Parke',
-  light_marble: 'Açık Mermer',
-  concrete: 'Ham Beton',
-  dark_tile: 'Koyu Karo',
+  oak_parquet: 'Açık Meşe Tahta',
+  walnut_parquet: 'Koyu Ceviz Tahta',
+  herringbone_wood: 'Balıksırtı Ahşap',
+  rustic_pine: 'Rustik Çam Tahta',
+  light_marble: 'Beyaz Mermer',
+  dark_marble: 'Siyah Mermer',
+  ceramic_beige: 'Bej Seramik Karo',
+  concrete: 'Ham Beton / Epoksi',
+  dark_tile: 'Koyu Atölye Karosu',
+};
+
+export const FLOOR_COLOR_PRESETS: { label: string; hex: string }[] = [
+  { label: 'Doğal Doku', hex: '' },
+  { label: 'Açık Gri', hex: '#D0CDC7' },
+  { label: 'Sıcak Kum', hex: '#CBB99F' },
+  { label: 'Koyu Meşe', hex: '#7D5C3E' },
+  { label: 'Toprak', hex: '#8F6B56' },
+  { label: 'Zeytin', hex: '#6F7762' },
+  { label: 'Antrasit', hex: '#383735' },
+];
+
+export const BACKSPLASH_STYLE_LABELS: Record<BacksplashStyle, string> = {
+  match_countertop: 'Tezgahla Aynı',
+  white_marble: 'Beyaz Mermer',
+  subway_tile: 'Metro Fayans',
+  anthracite: 'Antrasit Mat',
+  oak: 'Doğal Meşe',
 };
 
 export const COUNTERTOP_COLORS: Record<
@@ -78,6 +127,76 @@ export const DEFAULT_ROOM_DOOR: Omit<RoomDoor, 'id' | 'wall' | 'xCm'> = {
   color: 'oak',
 };
 
+export const DEFAULT_ROOM_WINDOW: Omit<RoomWindow, 'id' | 'wall' | 'xCm'> = {
+  label: 'Mutfak Penceresi',
+  widthCm: 120,
+  heightCm: 110,
+  sillHeightCm: 95,
+  color: 'white',
+};
+
+export const HANDLE_STYLE_LABELS: Record<HandleStyle, string> = {
+  bar_modern: 'Çubuk Kulp',
+  knob_round: 'Düğme Kulp',
+  edge_profile: 'Profil Gola',
+  handleless: 'Kulpsuz (Bas-Aç)',
+};
+
+export const HANDLE_ORIENTATION_LABELS: Record<HandleOrientation, string> = {
+  auto: 'Otomatik',
+  vertical: 'Dikey',
+  horizontal: 'Yatay',
+};
+
+export const HANDLE_POSITION_LABELS: Record<HandlePosition, string> = {
+  auto: 'Otomatik',
+  top: 'Üst',
+  middle: 'Orta',
+  bottom: 'Alt',
+};
+
+export const HANDLE_COLORS: Record<
+  HandleColorId,
+  { label: string; hex: string }
+> = {
+  auto: { label: 'Modül Uyumu', hex: '#D4A359' },
+  black: { label: 'Mat Siyah', hex: '#1E1E1D' },
+  brass: { label: 'Altın / Pirinç', hex: '#D4A359' },
+  inox: { label: 'İnox / Krom', hex: '#C6CCD2' },
+};
+
+export const KAPAK_COST_MODES: Array<{
+  id: KapakCostMode;
+  label: string;
+  shortLabel: string;
+  defaultM2Price: number;
+}> = [
+  {
+    id: 'sheet',
+    label: 'Plaka Hesabı (MDFLam / Suntalam)',
+    shortLabel: 'Plaka',
+    defaultM2Price: 1450,
+  },
+  {
+    id: 'm2_membran',
+    label: 'Membran Kapak (m²)',
+    shortLabel: 'Membran m²',
+    defaultM2Price: 1950,
+  },
+  {
+    id: 'm2_akrilik',
+    label: 'Akrilik / High-Gloss (m²)',
+    shortLabel: 'Akrilik m²',
+    defaultM2Price: 2350,
+  },
+  {
+    id: 'm2_lake',
+    label: 'Lake Kapak (m²)',
+    shortLabel: 'Lake m²',
+    defaultM2Price: 3600,
+  },
+];
+
 export const DEFAULT_PRICING: PricingConfig = {
   govdeSheetPrice: 1850,
   kapakSheetPrice: 2450,
@@ -93,6 +212,10 @@ export const DEFAULT_PRICING: PricingConfig = {
   edgeBandingFeePerMeter: 14,
   assemblyTransportFlat: 4500,
   profitMarginPercent: 20,
+  kapakCostMode: 'sheet',
+  kapakM2Price: 1950,
+  minifixPrice: 12,
+  shelfPinPrice: 4,
 };
 
 export const CABINET_COLORS: Record<
@@ -120,6 +243,13 @@ export const CABINET_COLORS: Record<
     shade: '#C8C0AF',
     handle: '#2B2620',
   },
+  cashmere: {
+    label: 'Kaşmir',
+    fill: '#C4B7A6',
+    stroke: '#9B8E7E',
+    shade: '#B1A493',
+    handle: '#2B2620',
+  },
   anthracite: {
     label: 'Antrasit',
     fill: '#3A3A38',
@@ -140,6 +270,13 @@ export const CABINET_COLORS: Record<
     stroke: '#C5C0B6',
     shade: '#DBD6CE',
     handle: '#33312E',
+  },
+  black_matte: {
+    label: 'Mat Siyah',
+    fill: '#20201F',
+    stroke: '#121211',
+    shade: '#181817',
+    handle: '#D4A359',
   },
 };
 
@@ -974,9 +1111,18 @@ export function createInitialDemoProjects(): Project[] {
           xCm: 35,
         },
       ],
+      windows: [
+        {
+          id: 'win_oda_1',
+          ...DEFAULT_ROOM_WINDOW,
+          wall: 'C',
+          xCm: 165,
+        },
+      ],
       settings: {
         ...DEFAULT_SETTINGS,
         wallColor: '#EDEAE3',
+        wallStyle: 'subway_tile',
         floorStyle: 'oak_parquet',
       },
       pricing: { ...DEFAULT_PRICING },

@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ROOM_DOOR,
+  DEFAULT_ROOM_WINDOW,
   MODULE_TEMPLATES,
   createInitialDemoProjects,
   instantiateTemplate,
 } from '../../data/presets';
-import type { CutPart, PlacedRect, RoomDoor } from '../../types/furniture';
+import type {
+  CutPart,
+  PlacedRect,
+  RoomDoor,
+  RoomWindow,
+} from '../../types/furniture';
 import {
   boxesOverlap3D,
   buildCabinet3DGeometry,
@@ -509,5 +515,151 @@ describe('KesimPro Calculation Engines', () => {
       wallHeightCm: 260,
     });
     expect(overShrink.ok).toBe(false);
+  });
+
+  it('allows floor cabinets under a RoomWindow while blocking upper/tall overlaps and skipping cutlist', () => {
+    const floorTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_alt_2k')!;
+    const wallTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_ust_2k')!;
+    const tallTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_boy')!;
+
+    const win: RoomWindow = {
+      id: 'w_test',
+      ...DEFAULT_ROOM_WINDOW,
+      wall: 'A',
+      xCm: 0,
+      widthCm: 120,
+      heightCm: 110,
+      sillHeightCm: 95,
+    };
+
+    // Floor cabinet (elevation 10 + height 72 = 82cm < 95cm sill) fits cleanly at x=0 under window
+    const floorProbe = instantiateTemplate(floorTpl, 0, 'wf', 'A');
+    const floorRes = resolveCollisionFreeX(
+      [],
+      floorProbe,
+      300,
+      220,
+      0,
+      0,
+      [],
+      [win]
+    );
+    expect(floorRes).not.toBeNull();
+    expect(floorRes!.xCm).toBe(0);
+
+    // Wall cabinet (elevation 142..218) overlaps window (95..205), so it shifts past x >= 120
+    const wallProbe = instantiateTemplate(wallTpl, 0, 'ww', 'A');
+    const wallRes = resolveCollisionFreeX(
+      [],
+      wallProbe,
+      300,
+      220,
+      10,
+      0,
+      [],
+      [win]
+    );
+    expect(wallRes).not.toBeNull();
+    expect(wallRes!.xCm).toBeGreaterThanOrEqual(120);
+
+    // Tall cabinet (10..218) also shifts past x >= 120
+    const tallProbe = instantiateTemplate(tallTpl, 0, 'wt', 'A');
+    const tallRes = resolveCollisionFreeX(
+      [],
+      tallProbe,
+      300,
+      220,
+      0,
+      0,
+      [],
+      [win]
+    );
+    expect(tallRes).not.toBeNull();
+    expect(tallRes!.xCm).toBeGreaterThanOrEqual(120);
+
+    // Windows are architectural and do not alter wood cutlist
+    const cutBase = generateCutlist({ ...kitchen, windows: [] });
+    const cutWithWin = generateCutlist({ ...kitchen, windows: [win] });
+    expect(cutWithWin.totalPieceCount).toBe(cutBase.totalPieceCount);
+  });
+
+  it('supports handleless cabinets and custom handle orientation/position in 3D and cutlist', () => {
+    const floorTpl = MODULE_TEMPLATES.find((t) => t.id === 'm_alt_2k')!;
+    const handlelessMod = {
+      ...instantiateTemplate(floorTpl, 0, 'hl', 'A'),
+      handleStyle: 'handleless' as const,
+    };
+
+    const gHandleless = buildCabinet3DGeometry(handlelessMod, kitchen.settings);
+    expect(gHandleless.doors.length).toBe(2);
+    expect(gHandleless.doors[0].handleSize).toEqual([0, 0, 0]);
+
+    const cutHandleless = generateCutlist({
+      ...kitchen,
+      modules: [handlelessMod],
+    });
+    expect(cutHandleless.hardware.handles).toBe(0);
+
+    const customHandleMod = {
+      ...instantiateTemplate(floorTpl, 0, 'ch', 'A'),
+      handleStyle: 'bar_modern' as const,
+      handleOrientation: 'horizontal' as const,
+      handlePosition: 'middle' as const,
+    };
+    const gCustom = buildCabinet3DGeometry(customHandleMod, kitchen.settings);
+    expect(gCustom.doors[0].handleSize[0]).toBeGreaterThan(
+      gCustom.doors[0].handleSize[1]
+    );
+    expect(gCustom.doors[0].handleOffset[1]).toBe(0);
+  });
+
+  it('preserves locked module position during snapModulesInZone and neighbor resize', () => {
+    const tpl = MODULE_TEMPLATES.find((t) => t.id === 'm_alt_1k')!;
+    const leftMod = instantiateTemplate(tpl, 0, 'lk1', 'A'); // 0..45
+    const lockedMod = {
+      ...instantiateTemplate(tpl, 120, 'lk2', 'A'), // 120..165 locked at 120
+      locked: true,
+    };
+
+    const snapped = snapModulesInZone([leftMod, lockedMod], 300);
+    const lockedAfterSnap = snapped.find((m) => m.id === lockedMod.id)!;
+    expect(lockedAfterSnap.xCm).toBe(120);
+
+    const resized = updateModuleWithAutoSnap(
+      snapped,
+      leftMod.id,
+      { widthCm: 65 },
+      300,
+      true
+    );
+    const lockedAfterResize = resized.find((m) => m.id === lockedMod.id)!;
+    expect(lockedAfterResize.xCm).toBe(120);
+  });
+
+  it('calculates m² kapak cost modes (Membran/Akrilik/Lake) and custom minifix/shelfPin prices', () => {
+    const cut = generateCutlist(kitchen);
+    const plan = optimizeCuttingPlan(cut.parts, kitchen.settings);
+
+    const baseCost = calculateProjectCost(kitchen, cut, plan);
+
+    const lakeProj = {
+      ...kitchen,
+      pricing: {
+        ...kitchen.pricing,
+        kapakCostMode: 'm2_lake' as const,
+        kapakM2Price: 3600,
+        minifixPrice: 25,
+        shelfPinPrice: 10,
+      },
+    };
+    const lakeCost = calculateProjectCost(lakeProj, cut, plan);
+    const fasonCat = lakeCost.categories.find((c) => c.key === 'fason')!;
+    const ahsapCat = lakeCost.categories.find((c) => c.key === 'ahsap')!;
+    const nonKapakSheets =
+      plan.byMaterial.govde.sheetCount + plan.byMaterial.arkalik.sheetCount;
+
+    expect(fasonCat.detail).toContain(`${nonKapakSheets} plaka kesim`);
+    expect(ahsapCat.detail).toContain('Lake m²');
+    expect(lakeCost.grandTotal).not.toBe(baseCost.grandTotal);
   });
 });
